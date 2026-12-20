@@ -26,13 +26,21 @@ import type { User } from 'firebase/auth';
 import { BOOTSTRAPPED_ADMIN_EMAIL, FIREBASE_ENABLED } from './lib/firebaseFlag';
 
 // Firebase SDK is loaded on demand only when the connection is enabled.
-async function loadFirebaseServices() {
+type LoadedFirebaseServices = {
+  fb: typeof import('./lib/firebase');
+  fsMod: typeof import('firebase/firestore');
+  authMod: typeof import('firebase/auth');
+};
+let cachedFirebaseServices: LoadedFirebaseServices | null = null;
+async function loadFirebaseServices(): Promise<LoadedFirebaseServices> {
+  if (cachedFirebaseServices) return cachedFirebaseServices;
   const [fb, fsMod, authMod] = await Promise.all([
     import('./lib/firebase'),
     import('firebase/firestore'),
     import('firebase/auth'),
   ]);
-  return { fb, fsMod, authMod };
+  cachedFirebaseServices = { fb, fsMod, authMod };
+  return cachedFirebaseServices;
 }
 import {
   DEFAULT_INTEGRATION_CONFIG,
@@ -815,10 +823,37 @@ export function AppContent() {
       return;
     }
     try {
-      const { fb, authMod } = await loadFirebaseServices();
+      // Trigger signInWithPopup synchronously from the click gesture when Firebase is already loaded.
+      const { fb, authMod } = cachedFirebaseServices || (await loadFirebaseServices());
+      if (!fb.auth || !fb.googleProvider) {
+        showToast('سرویس ورود گوگل مقداردهی نشده است. صفحه را یک بار رفرش کنید.');
+        return;
+      }
       await authMod.signInWithPopup(fb.auth, fb.googleProvider);
-    } catch {
-      // popup dismissed
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        showToast(
+          `دامنه فعلی (${window.location.hostname}) در Authorized domains فایربیس ثبت نشده است. لطفاً آن را در Firebase Console اضافه کنید.`
+        );
+        return;
+      }
+      if (code === 'auth/popup-blocked') {
+        showToast('مرورگر پنجره ورود گوگل را مسدود کرد. اجازه باز شدن Popup را برای این صفحه فعال کنید.');
+        return;
+      }
+      if (code === 'auth/operation-not-allowed') {
+        showToast('ورود با گوگل در تنظیمات Authentication فایربیس غیرفعال است.');
+        return;
+      }
+      if (code === 'auth/network-request-failed') {
+        showToast('خطای شبکه در اتصال به سرور احراز هویت گوگل. اتصال اینترنت یا فیلترشکن را بررسی کنید.');
+        return;
+      }
+      showToast(code ? `خطا در ورود با گوگل (${code})` : 'ورود با گوگل ناموفق بود. لطفاً دوباره تلاش کنید.');
     }
   };
 

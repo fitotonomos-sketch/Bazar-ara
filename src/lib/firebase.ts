@@ -15,7 +15,7 @@ import {
   initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-config.json';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { BOOTSTRAPPED_ADMIN_EMAIL, FIREBASE_ENABLED } from './firebaseFlag';
 
 export { BOOTSTRAPPED_ADMIN_EMAIL, FIREBASE_ENABLED };

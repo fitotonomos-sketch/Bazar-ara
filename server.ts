@@ -86,6 +86,17 @@ app.use((req, res, next) => {
 });
 
 // Security headers (multi-host: DirectAdmin, cPanel, VPS, Docker, serverless)
+const isPreviewEmbedAllowed =
+  process.env.NODE_ENV !== 'production' ||
+  /^https:\/\/ais-(dev|pre)-[^/]+\.run\.app/i.test((process.env.APP_URL || '').trim()) ||
+  process.env.ALLOW_IFRAME_EMBED === 'true';
+
+const FRAME_ANCESTORS = (process.env.FRAME_ANCESTORS || '').trim() || (
+  isPreviewEmbedAllowed
+    ? "'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com"
+    : "'self'"
+);
+
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://*.googleapis.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://accounts.google.com https://apis.google.com",
@@ -98,14 +109,16 @@ const CONTENT_SECURITY_POLICY = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-  "frame-ancestors 'self'",
+  `frame-ancestors ${FRAME_ANCESTORS}`,
 ].join('; ');
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  if (!isPreviewEmbedAllowed && FRAME_ANCESTORS === "'self'") {
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  }
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
