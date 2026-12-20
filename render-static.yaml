@@ -1,0 +1,70 @@
+# Alternative deployment: a static Render frontend + a separate dynamic Node API.
+# Keep Firebase enabled in this deployment until backend authentication and all
+# private customer/vendor operations have been migrated away from Firestore.
+services:
+  - type: web
+    name: bazarara-api
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DB_DRIVER
+        value: auto
+      - key: ALLOW_HOST_JSON_IN_PRODUCTION
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: NEON_DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: BACKEND_ADMIN_TOKEN
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: CUSTOM_AI_API_KEY
+        sync: false
+      - key: CUSTOM_AI_BASE_URL
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ZARINPAL_MERCHANT_ID
+        sync: false
+      - key: ZARINPAL_SANDBOX
+        value: "true"
+      - key: KAVENEGAR_API_KEY
+        sync: false
+      - key: APP_URL
+        value: https://bazarara-frontend.onrender.com
+      - key: FRONTEND_ORIGINS
+        value: https://bazarara-frontend.onrender.com
+
+  - type: web
+    name: bazarara-frontend
+    runtime: static
+    plan: free
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://bazarara-api.onrender.com
+      - key: VITE_FIREBASE_ENABLED
+        value: "true"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

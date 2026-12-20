@@ -1,0 +1,19 @@
+{
+  "name": "بازارآرا | مارکت‌پلیس هوشمند چندفروشنده",
+  "short_name": "بازارآرا",
+  "description": "فروشگاه اینترنتی چندفروشنده بازارآرا با تحویل سریع، پرداخت امن و تجربه خرید مدرن.",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#C81E3A",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
