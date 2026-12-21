@@ -46,6 +46,7 @@ import { AdminHealthChecklist } from './AdminHealthChecklist';
 import { AdminPerformancePanel } from './AdminPerformancePanel';
 import { AdminCampaignsTab } from './AdminCampaignsTab';
 import { AdminCommandPalette } from './AdminCommandPalette';
+import { DigikalaImporterBox, type ImportedDigikalaProduct } from './DigikalaImporterBox';
 import { exportProductsCsv } from '../lib/exportUtils';
 import {
   Bar,
@@ -408,6 +409,8 @@ function buildSanitizedSiteSettings(cms: SiteSettings): { data: Record<string, u
       contactEmail: (cms.contactEmail || '').trim().slice(0, 200),
       socialTelegram: (cms.socialTelegram || '').trim().slice(0, 200),
       socialInstagram: (cms.socialInstagram || '').trim().slice(0, 200),
+      promoTickerEnabled: cms.promoTickerEnabled !== false,
+      promoTickerText: (cms.promoTickerText || '').trim().slice(0, 400),
       updatedAt: serverTimestamp(),
     },
   };
@@ -1546,7 +1549,7 @@ export function SuperAdminPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'product_copy',
-          prompt: `نام محصول: ${pTitle} | دسته: ${pCategory} | برند: ${pBrand || 'متفرقه'} | قیمت: ${formatToman(Number(pPrice) || 0)}`,
+          prompt: `نام محصول: ${pTitle} | دسته: ${pCategory} | برند: ${pBrand || 'متفرقه'} | قیمت: ${formatToman(Number(pPrice) || 0)}`.slice(0, 1500),
           provider,
           model: model || undefined,
           customBaseUrl: provider === 'custom' ? integ.aiCustomBaseUrl || undefined : undefined,
@@ -1586,7 +1589,7 @@ export function SuperAdminPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'seo_meta',
-          prompt: `عنوان محصول: ${pTitle}\nدسته‌بندی: ${pCategory}\nبرند: ${pBrand || 'متفرقه'}\nتوضیحات: ${pDesc.slice(0, 300)}`,
+          prompt: `عنوان محصول: ${pTitle}\nدسته‌بندی: ${pCategory}\nبرند: ${pBrand || 'متفرقه'}\nتوضیحات: ${pDesc.slice(0, 300)}`.slice(0, 1500),
           ...getAdminAiExtras('seo_meta'),
         }),
       });
@@ -2979,6 +2982,33 @@ export function SuperAdminPanel({
                   )}
                 </div>
               </div>
+              <DigikalaImporterBox
+                compact
+                onImported={(imported: ImportedDigikalaProduct) => {
+                  if (imported.title) setPTitle(imported.title.slice(0, 160));
+                  if (imported.brand) setPBrand(imported.brand.slice(0, 80));
+                  if (imported.category) {
+                    const matched = categoryNames.find(
+                      (c) => c === imported.category || imported.category.includes(c) || c.includes(imported.category)
+                    );
+                    if (matched) setPCategory(matched);
+                  }
+                  if (imported.price > 0) setPPrice(String(imported.price));
+                  setPCompareAtPrice(
+                    imported.compareAtPrice && imported.compareAtPrice > imported.price
+                      ? String(imported.compareAtPrice)
+                      : ''
+                  );
+                  if (imported.description) setPDesc(imported.description.slice(0, 4000));
+                  if (imported.imageUrl) setPImageUrl(imported.imageUrl);
+                  setPGalleryUrls((imported.galleryUrls || []).slice(0, 3));
+                  if (imported.colors?.length) setPColors(imported.colors);
+                  if (imported.specs?.length) setPSpecs(imported.specs);
+                  setPStock(String(Math.max(0, Number(imported.stock) || 0)));
+                  if (imported.availabilityLabel) setPAvailabilityLabel(imported.availabilityLabel);
+                  showFeedback('اطلاعات محصول از دیجیکالا دریافت و در فرم وارد شد.', 'success');
+                }}
+              />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input
                   required
@@ -3620,8 +3650,11 @@ export function SuperAdminPanel({
             products={products}
             stores={stores}
             categories={resolveCategories(cms)}
+            promoTickerEnabled={cms.promoTickerEnabled !== false}
+            promoTickerText={cms.promoTickerText || ''}
             busy={busy}
             onChange={(campaigns: PromotionCampaign[]) => setCms((prev) => ({ ...prev, campaigns }))}
+            onChangeTicker={(patch) => setCms((prev) => ({ ...prev, ...patch }))}
             onSave={() => void saveBrandingSettings()}
           />
         )}

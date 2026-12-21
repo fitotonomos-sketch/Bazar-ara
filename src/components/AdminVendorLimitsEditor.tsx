@@ -73,6 +73,7 @@ export function AdminVendorLimitsEditor({
   const [canDeleteProducts, setCanDeleteProducts] = useState(source.canDeleteProducts !== false);
   const [canPublishDirectly, setCanPublishDirectly] = useState(source.canPublishDirectly !== false);
   const [canViewCustomerPhone, setCanViewCustomerPhone] = useState(source.canViewCustomerPhone !== false);
+  const [canImportFromDigikala, setCanImportFromDigikala] = useState(source.canImportFromDigikala !== false);
   const [canManageBranding, setCanManageBranding] = useState(linkedAdmin?.canManageBranding === true);
 
   const [saving, setSaving] = useState(false);
@@ -120,6 +121,7 @@ export function AdminVendorLimitsEditor({
         canDeleteProducts,
         canPublishDirectly,
         canViewCustomerPhone,
+        canImportFromDigikala,
         credentialNote: credentialNote.trim().slice(0, 300),
       };
 
@@ -415,6 +417,7 @@ export function AdminVendorLimitsEditor({
             { label: 'حذف محصولات', val: canDeleteProducts, set: setCanDeleteProducts },
             { label: 'انتشار مستقیم (بدون تایید)', val: canPublishDirectly, set: setCanPublishDirectly },
             { label: 'مشاهده شماره مشتری', val: canViewCustomerPhone, set: setCanViewCustomerPhone },
+            { label: 'دریافت خودکار از دیجیکالا', val: canImportFromDigikala, set: setCanImportFromDigikala },
             { label: 'مدیریت برندینگ فروشگاه', val: canManageBranding, set: setCanManageBranding },
           ].map((item) => (
             <label

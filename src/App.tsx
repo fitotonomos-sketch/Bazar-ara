@@ -51,6 +51,7 @@ import {
 import { applyDynamicSeo } from './lib/seo';
 import { getProductPricing } from './lib/promotions';
 import { readStorefrontCache, writeStorefrontCache } from './lib/cache';
+import { PromoTickerBar } from './components/PromoTickerBar';
 import {
   AVAILABILITY_LABELS,
   formatNumberFa,
@@ -1008,6 +1009,16 @@ export function AppContent() {
 
   return (
     <div className="min-h-screen flex flex-col text-neutral-900 dark:text-neutral-100">
+      <PromoTickerBar
+        enabled={siteSettings.promoTickerEnabled !== false}
+        customText={siteSettings.promoTickerText}
+        campaigns={siteSettings.campaigns || []}
+        freeShippingThreshold={siteSettings.freeShippingThreshold ?? 1500000}
+        onSelectCatalog={() => {
+          setView('home');
+          setTimeout(() => document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' }), 60);
+        }}
+      />
       {/* Header */}
       <header className="sticky top-0 z-40 glass-header border-b border-neutral-200/70 dark:border-neutral-800/70">
         <div className="max-w-7xl mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-8">

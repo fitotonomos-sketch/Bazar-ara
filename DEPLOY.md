@@ -113,3 +113,68 @@
 - اتصال درگاه هنوز تأیید سمت سرور و ثبت قطعی نتیجه پرداخت را پیاده‌سازی نکرده است؛ حالت Live زرین‌پال را تا تکمیل مسیر Verify فعال نکنید.
 - APIهای ارسال پیامک و تلگرام هنوز نیازمند احراز هویت و محدودسازی مقصد/رویداد در سمت سرور هستند؛ Rate Limit فعلی به‌تنهایی کنترل سوءاستفاده در مقیاس Production نیست.
 - خاموش کردن Firebase هنوز ورود مشتریان و فروشندگان و عملیات خصوصی پنل‌ها را غیرفعال می‌کند.
+
+---
+
+## ۸) استقرار روی هاست و سرور پارس وی دی اس (ParsVDS)
+
+تنظیمات فعلی **Render** (`render.yaml` و `render-static.yaml`) بدون تغییر باقی مانده و هم‌زمان می‌توانید پروژه را روی سرویس‌های **پارس وی دی اس** نیز اجرا کنید.
+
+### الف) سرور مجازی لینوکس پارس وی دی اس (Ubuntu + PM2 + Nginx)
+1. Node.js نسخه 20 یا 22 و PM2 را نصب کنید:
+   ```bash
+   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+   sudo apt-get install -y nodejs nginx
+   sudo npm install -g pm2
+   ```
+2. پروژه را کلون یا آپلود کرده، بسازید و با `ecosystem.config.cjs` اجرا کنید:
+   ```bash
+   npm install
+   npm run build
+   pm2 start ecosystem.config.cjs
+   pm2 save
+   pm2 startup
+   ```
+3. متغیرهای محیطی زیر را در فایل `.env` یا بخش `env` فایل `ecosystem.config.cjs` تنظیم کنید:
+   ```env
+   NODE_ENV=production
+   PORT=3000
+   APP_URL=https://yourdomain.ir
+   FRONTEND_ORIGINS=https://yourdomain.ir
+   SESSION_SECRET=<رشته تصادفی طولانی>
+   BACKEND_ADMIN_TOKEN=<توکن امن مدیریتی>
+   GEMINI_API_KEY=<کلید جمنای در صورت استفاده از AI>
+   ```
+   اگر روی سرور دیتابیس PostgreSQL دارید `DB_DRIVER=postgres` و `DATABASE_URL` را تنظیم کنید؛ در غیر این صورت برای دیسک پایدار VPS می‌توانید آگاهانه `ALLOW_HOST_JSON_IN_PRODUCTION=true` و `DATA_DIR=./data` قرار دهید.
+4. پیکربندی Nginx (Reverse Proxy به پورت `3000`):
+   ```nginx
+   server {
+     server_name yourdomain.ir www.yourdomain.ir;
+     client_max_body_size 15M;
+
+     location / {
+       proxy_pass http://127.0.0.1:3000;
+       proxy_http_version 1.1;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection 'upgrade';
+       proxy_set_header Host $host;
+       proxy_set_header X-Real-IP $remote_addr;
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_set_header X-Forwarded-Proto $scheme;
+     }
+   }
+   ```
+   سپس با Certbot گواهی HTTPS رایگان (Let's Encrypt) فعال کنید:
+   ```bash
+   sudo certbot --nginx -d yourdomain.ir -d www.yourdomain.ir
+   ```
+
+### ب) هاست Node.js دایرکت‌ادمین / سی‌پنل پارس وی دی اس
+- از فایل آماده `app.js` به‌عنوان **Application startup file** استفاده کنید (جزئیات کامل در بخش ۱ همین راهنما).
+- پس از ساخت پروژه (`npm run build`) پوشه‌های `dist/`، `dist-server/`، `public/`، `package.json`، `app.js` و `firebase-config.json` را آپلود و برنامه را Restart کنید.
+
+### پ) نکته مهم فایربیس و استخراج محصول از دیجیکالا
+- دامنه نهایی سرور پارس وی دی اس را در کنسول Firebase بخش **Authentication → Settings → Authorized domains** اضافه کنید تا ورود کاربران روی دامنه جدید فعال شود.
+- قابلیت **دریافت خودکار محصول از دیجیکالا** نیاز به دسترسی خروجی HTTPS سرور به `api.digikala.com` دارد؛ در سرورهای پارس وی دی اس ایران معمولاً با سرعت و پایداری بالایی کار می‌کند.
+- فایل‌های `render.yaml` و `render-static.yaml` کاملاً دست‌نخورده مانده‌اند تا استقرار فعلی روی `bazar-ara.onrender.com` بدون هیچ مشکلی ادامه یابد.
+

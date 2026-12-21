@@ -63,6 +63,7 @@ import { sendAdminTelegramMessage, sendOrderSms } from '../lib/notifications';
 import { SafeImage } from './SafeImage';
 import { ImageUploadField } from './ImageUploadField';
 import { ProductVariantEditor } from './ProductVariantEditor';
+import { DigikalaImporterBox, type ImportedDigikalaProduct } from './DigikalaImporterBox';
 
 interface VendorPanelProps {
   store: Store | null;
@@ -101,6 +102,7 @@ export function VendorPanel({
     canDeleteProducts: adminMember?.canDeleteProducts !== false,
     canPublishDirectly: adminMember?.canPublishDirectly !== false,
     canViewCustomerPhone: adminMember?.canViewCustomerPhone !== false,
+    canImportFromDigikala: adminMember?.canImportFromDigikala !== false,
   };
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showProductForm, setShowProductForm] = useState(false);
@@ -317,7 +319,7 @@ export function VendorPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'product_copy',
-          prompt: `نام محصول: ${title} | دسته: ${category} | برند: ${brand || 'متفرقه'} | قیمت: ${formatToman(Number(price) || 0)}`,
+          prompt: `نام محصول: ${title} | دسته: ${category} | برند: ${brand || 'متفرقه'} | قیمت: ${formatToman(Number(price) || 0)}`.slice(0, 1500),
           ...getAiPayloadExtras('product_copy'),
         }),
       });
@@ -358,7 +360,7 @@ export function VendorPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'seo_meta',
-          prompt: `عنوان محصول: ${title}\nدسته‌بندی: ${category}\nتوضیحات: ${description.slice(0, 300)}`,
+          prompt: `عنوان محصول: ${title}\nدسته‌بندی: ${category}\nتوضیحات: ${description.slice(0, 300)}`.slice(0, 1500),
           ...getAiPayloadExtras('seo_meta'),
         }),
       });
@@ -897,6 +899,49 @@ export function VendorPanel({
                     </div>
                   )}
                 </div>
+
+                {limits.canImportFromDigikala ? (
+                  <DigikalaImporterBox
+                    onImported={(imported: ImportedDigikalaProduct) => {
+                      if (imported.title) setTitle(imported.title.slice(0, 160));
+                      if (imported.brand) setBrand(imported.brand.slice(0, 80));
+                      if (imported.category) {
+                        const matched = categoryNames.find(
+                          (c) => c === imported.category || imported.category.includes(c) || c.includes(imported.category)
+                        );
+                        if (matched) setCategory(matched);
+                      }
+                      const canUpdatePrice = !editingProduct || limits.canEditPrices;
+                      if (canUpdatePrice && imported.price > 0) {
+                        setPrice(String(imported.price));
+                        if (imported.compareAtPrice && imported.compareAtPrice > imported.price) {
+                          const discPct = Math.round(((imported.compareAtPrice - imported.price) / imported.compareAtPrice) * 100);
+                          if (discPct <= limits.maxDiscountPercent) {
+                            setCompareAtPrice(String(imported.compareAtPrice));
+                          } else {
+                            setCompareAtPrice('');
+                          }
+                        } else {
+                          setCompareAtPrice('');
+                        }
+                      }
+                      if (imported.description) setDescription(imported.description.slice(0, 4000));
+                      if (imported.imageUrl) setImageUrl(imported.imageUrl);
+                      const maxGallery = Math.max(0, limits.maxImagesPerProduct - 1);
+                      setGalleryUrls((imported.galleryUrls || []).slice(0, maxGallery));
+                      if (imported.colors?.length) setColors(imported.colors);
+                      if (imported.specs?.length) setSpecs(imported.specs);
+                      const nextStock = Math.min(limits.maxStockPerProduct, Math.max(0, Number(imported.stock) || 0));
+                      setStock(String(nextStock));
+                      if (imported.availabilityLabel) setAvailabilityLabel(imported.availabilityLabel);
+                      setMsg('اطلاعات محصول از دیجیکالا دریافت و در فرم وارد شد. پیش از ذخیره، قیمت و مشخصات را بازبینی کنید.');
+                    }}
+                  />
+                ) : (
+                  <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-700 px-4 py-3 text-xs text-neutral-500">
+                    قابلیت دریافت خودکار اطلاعات محصول از دیجیکالا برای این فروشگاه توسط مدیر اصلی غیرفعال شده است.
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <input

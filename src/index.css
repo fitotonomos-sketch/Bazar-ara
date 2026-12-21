@@ -430,6 +430,33 @@ html.dark .card-interactive:hover {
     0 24px 54px -26px rgba(0, 0, 0, 0.72);
 }
 
+@keyframes promoMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(50%, 0, 0);
+  }
+}
+
+.promo-marquee-viewport {
+  overflow: hidden;
+  mask-image: linear-gradient(to left, transparent 0%, black 4%, black 96%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to left, transparent 0%, black 4%, black 96%, transparent 100%);
+}
+
+.promo-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: promoMarquee 36s linear infinite;
+}
+
+.promo-marquee-viewport:hover .promo-marquee-track,
+.promo-marquee-viewport:focus-within .promo-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -438,5 +465,8 @@ html.dark .card-interactive:hover {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  .promo-marquee-track {
+    animation: none;
   }
 }

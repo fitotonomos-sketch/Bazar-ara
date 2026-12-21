@@ -11,6 +11,7 @@ export interface VendorLimits {
   canDeleteProducts?: boolean;
   canPublishDirectly?: boolean;
   canViewCustomerPhone?: boolean;
+  canImportFromDigikala?: boolean;
   customCommissionRate?: number;
   credentialNote?: string;
 }
@@ -329,6 +330,8 @@ export interface SiteSettings {
   vendorSignupEnabled?: boolean;
   showSecondaryBanner?: boolean;
   showUtilityBar?: boolean;
+  promoTickerEnabled?: boolean;
+  promoTickerText?: string;
   darkModeAllowed?: boolean;
   defaultTheme?: 'light' | 'dark' | 'system';
   forceTheme?: boolean;

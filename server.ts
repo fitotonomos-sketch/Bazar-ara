@@ -305,13 +305,17 @@ const ALLOWED_GEMINI_MODELS = new Set([
 // Schemas
 const aiRequestSchema = z.object({
   mode: z.enum(['shopping_advisor', 'product_copy', 'seo_meta', 'admin_insight']),
-  prompt: z.string().trim().min(2).max(2000),
-  context: z.string().max(4000).optional(),
+  prompt: z.string().trim().min(1, 'متن پیام نمی‌تواند خالی باشد.').max(2000, 'طول پیام بیشتر از ۲۰۰۰ کاراکتر است.'),
+  context: z.string().max(12000, 'طول اطلاعات زمینه بیش از حد مجاز است.').optional(),
   provider: z.enum(['gemini', 'openai', 'openrouter', 'custom']).optional(),
   model: z.string().trim().max(140).optional(),
   // Provider endpoints and API keys are server-controlled; never accept a custom URL from callers.
-  systemPrompt: z.string().trim().max(1500).optional(),
+  systemPrompt: z.string().trim().max(2500, 'طول دستور سیستم بیش از حد مجاز است.').optional(),
   fallbackToGemini: z.boolean().optional(),
+});
+
+const digikalaImportSchema = z.object({
+  url: z.string().trim().min(4, 'لینک یا شناسه محصول دیجیکالا را وارد کنید.').max(800, 'طول لینک بیش از حد مجاز است.'),
 });
 
 const aiTestSchema = z.object({
@@ -885,7 +889,8 @@ app.get('/api/integrations/status', async (_req: Request, res: Response) => {
 app.post('/api/ai/assistant', async (req: Request, res: Response) => {
   const parsed = aiRequestSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'ورودی نامعتبر است. لطفاً متن خود را بررسی کنید.' });
+    const firstIssue = parsed.error.issues[0]?.message;
+    res.status(400).json({ error: firstIssue || 'ورودی نامعتبر است. لطفاً متن خود را بررسی کنید.' });
     return;
   }
 
@@ -899,11 +904,17 @@ app.post('/api/ai/assistant', async (req: Request, res: Response) => {
     fallbackToGemini = true,
   } = parsed.data;
 
+  const cleanPrompt = prompt.trim();
+  if (cleanPrompt.length < 1) {
+    res.status(400).json({ error: 'لطفاً متن پیام خود را وارد کنید.' });
+    return;
+  }
+
   const serverMaxPromptLength = Math.max(50, Math.min(
-    Number.parseInt(process.env.AI_MAX_PROMPT_LENGTH || '1200', 10) || 1200,
+    Number.parseInt(process.env.AI_MAX_PROMPT_LENGTH || '1600', 10) || 1600,
     2000
   ));
-  if (prompt.length > serverMaxPromptLength) {
+  if (cleanPrompt.length > serverMaxPromptLength) {
     res.status(400).json({
       error: `طول پیام بیشتر از حد مجاز سرور (${serverMaxPromptLength} کاراکتر) است.`,
     });
@@ -1023,6 +1034,246 @@ app.post('/api/ai/assistant', async (req: Request, res: Response) => {
     const message = err instanceof Error ? err.message : 'خطا در ارتباط با سرویس هوش مصنوعی';
     res.status(status === 503 ? 503 : 502).json({ error: message });
   }
+});
+
+// 2a-2. Hardened Digikala Product Importer (strict host/ID validation + hardcoded API endpoint)
+function extractDigikalaProductId(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (/^\d{4,12}$/.test(trimmed)) return trimmed;
+  const directCode = trimmed.match(/^dkp-(\d{4,12})$/i);
+  if (directCode) return directCode[1];
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.toLowerCase();
+    const allowedHosts = new Set(['digikala.com', 'www.digikala.com', 'm.digikala.com']);
+    if (!allowedHosts.has(host)) return null;
+    const pathMatch = parsed.pathname.match(/\/dkp-(\d{4,12})(?:\/|$)/i) ||
+      parsed.pathname.match(/\/product\/(\d{4,12})(?:\/|$)/i);
+    return pathMatch ? pathMatch[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+function stripHtmlTags(raw: string): string {
+  return raw
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function pickSafeDigikalaImageUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('https://')) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (host.endsWith('digikala.com') || host.endsWith('dkstatics-public.digikala.com') || host.endsWith('digikala.ir')) {
+      return parsed.toString().slice(0, 1000);
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function extractImageUrlFromObj(obj: unknown): string {
+  if (!obj || typeof obj !== 'object') return '';
+  const record = obj as { url?: unknown };
+  if (Array.isArray(record.url) && typeof record.url[0] === 'string') {
+    return pickSafeDigikalaImageUrl(record.url[0]);
+  }
+  return pickSafeDigikalaImageUrl(record.url);
+}
+
+app.post('/api/vendors/import-digikala', async (req: Request, res: Response) => {
+  const rateErr = checkRateLimit('digikala_import', getClientIp(req), 40, 2);
+  if (rateErr) {
+    res.status(429).json({ error: rateErr });
+    return;
+  }
+
+  const parsed = digikalaImportSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'لینک دیجیکالا نامعتبر است.' });
+    return;
+  }
+
+  const productId = extractDigikalaProductId(parsed.data.url);
+  if (!productId) {
+    res.status(400).json({
+      error: 'لینک معتبر محصول دیجیکالا وارد کنید (مثال: https://www.digikala.com/product/dkp-12345678/... یا dkp-12345678).',
+    });
+    return;
+  }
+
+  const endpoints = [
+    `https://api.digikala.com/v2/product/${productId}/`,
+    `https://api.digikala.com/v1/product/${productId}/`,
+  ];
+
+  let productPayload: Record<string, unknown> | null = null;
+  let lastStatus = 0;
+
+  for (const endpoint of endpoints) {
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          Accept: 'application/json',
+          'Accept-Language': 'fa-IR,fa;q=0.9,en;q=0.5',
+          'User-Agent': 'Mozilla/5.0 (compatible; BazarAraImporter/1.0)',
+        },
+      });
+      lastStatus = resp.status;
+      if (!resp.ok) continue;
+      const text = await resp.text();
+      if (text.length > 2_500_000) continue;
+      const json = JSON.parse(text) as { data?: { product?: Record<string, unknown> } };
+      if (json?.data?.product && typeof json.data.product === 'object') {
+        productPayload = json.data.product;
+        break;
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  if (!productPayload) {
+    res.status(lastStatus === 404 ? 404 : 502).json({
+      error:
+        lastStatus === 404
+          ? `محصولی با شناسه dkp-${productId} در دیجیکالا یافت نشد.`
+          : 'دریافت اطلاعات از سرور دیجیکالا موقتاً ممکن نشد. ممکن است IP سرور محدود شده باشد یا بعداً دوباره تلاش کنید.',
+    });
+    return;
+  }
+
+  const title = stripHtmlTags(String(productPayload.title_fa || productPayload.title_en || '')).slice(0, 200);
+  if (title.length < 2) {
+    res.status(502).json({ error: 'عنوان محصول در پاسخ دیجیکالا یافت نشد.' });
+    return;
+  }
+
+  const brandObj = productPayload.brand as { title_fa?: unknown; title_en?: unknown } | undefined;
+  const brand = stripHtmlTags(String(brandObj?.title_fa || brandObj?.title_en || '')).slice(0, 80);
+
+  const catObj = productPayload.category as { title_fa?: unknown } | undefined;
+  const category = stripHtmlTags(String(catObj?.title_fa || '')).slice(0, 80);
+
+  const defaultVariant = productPayload.default_variant as {
+    price?: { selling_price?: unknown; rrp_price?: unknown };
+    stock?: unknown;
+  } | undefined;
+  const variants = Array.isArray(productPayload.variants)
+    ? (productPayload.variants as Array<{
+        price?: { selling_price?: unknown; rrp_price?: unknown };
+        color?: { title?: unknown; hex_code?: unknown };
+      }>)
+    : [];
+
+  const priceObj = defaultVariant?.price || variants[0]?.price;
+  const sellingRial = Number(priceObj?.selling_price || 0);
+  const rrpRial = Number(priceObj?.rrp_price || 0);
+  const priceToman = Number.isFinite(sellingRial) && sellingRial > 0 ? Math.round(sellingRial / 10) : 0;
+  const compareAtToman =
+    Number.isFinite(rrpRial) && rrpRial > sellingRial ? Math.round(rrpRial / 10) : 0;
+
+  const imagesObj = productPayload.images as { main?: unknown; list?: unknown } | undefined;
+  const mainImage = extractImageUrlFromObj(imagesObj?.main);
+  const rawList = Array.isArray(imagesObj?.list) ? imagesObj!.list : [];
+  const galleryUrls: string[] = [];
+  for (const item of rawList) {
+    const safeUrl = extractImageUrlFromObj(item);
+    if (safeUrl && safeUrl !== mainImage && !galleryUrls.includes(safeUrl)) {
+      galleryUrls.push(safeUrl);
+    }
+    if (galleryUrls.length >= 4) break;
+  }
+
+  // Extract unique color swatches
+  const colors: { name: string; hex: string }[] = [];
+  const seenColor = new Set<string>();
+  const rawColors = Array.isArray(productPayload.colors)
+    ? (productPayload.colors as Array<{ title?: unknown; hex_code?: unknown }>)
+    : variants.map((v) => v.color).filter(Boolean) as Array<{ title?: unknown; hex_code?: unknown }>;
+  for (const c of rawColors) {
+    const name = stripHtmlTags(String(c?.title || '')).slice(0, 40);
+    const hexRaw = String(c?.hex_code || '').trim();
+    const hex = /^#[0-9a-fA-F]{6}$/.test(hexRaw) ? hexRaw.toUpperCase() : '#1F2937';
+    if (name && !seenColor.has(name)) {
+      seenColor.add(name);
+      colors.push({ name, hex });
+    }
+    if (colors.length >= 12) break;
+  }
+
+  // Extract specs (up to 16 concise entries)
+  const specs: { title: string; value: string }[] = [];
+  const rawSpecs = Array.isArray(productPayload.specifications)
+    ? (productPayload.specifications as Array<{
+        attributes?: Array<{ title?: unknown; values?: unknown }>;
+      }>)
+    : [];
+  for (const group of rawSpecs) {
+    const attrs = Array.isArray(group?.attributes) ? group.attributes : [];
+    for (const attr of attrs) {
+      const sTitle = stripHtmlTags(String(attr?.title || '')).slice(0, 60);
+      const sVal = Array.isArray(attr?.values)
+        ? stripHtmlTags(attr.values.map((v) => String(v || '')).join('، ')).slice(0, 140)
+        : stripHtmlTags(String(attr?.values || '')).slice(0, 140);
+      if (sTitle && sVal) {
+        specs.push({ title: sTitle, value: sVal });
+      }
+      if (specs.length >= 16) break;
+    }
+    if (specs.length >= 16) break;
+  }
+
+  const reviewObj = productPayload.review as { description?: unknown } | undefined;
+  const expertObj = productPayload.expert_reviews as { description?: unknown } | undefined;
+  const specSummary = specs.slice(0, 6).map((s) => `${s.title}: ${s.value}`).join('\n');
+  const rawDesc = String(reviewObj?.description || expertObj?.description || '');
+  const description = stripHtmlTags(rawDesc || specSummary || `${title}${brand ? ` برند ${brand}` : ''}`).slice(0, 3800);
+
+  const ratingObj = productPayload.rating as { rate?: unknown } | undefined;
+  const rawRate = Number(ratingObj?.rate || 0);
+  const rating = Number.isFinite(rawRate) && rawRate > 0 ? Math.min(5, Math.max(1, Number((rawRate > 5 ? rawRate / 20 : rawRate).toFixed(1)))) : 4.7;
+
+  const statusStr = String(productPayload.status || '').toLowerCase();
+  const availabilityLabel = statusStr === 'marketable' ? 'in_stock' : statusStr === 'coming_soon' ? 'coming_soon' : 'out_of_stock';
+
+  res.json({
+    ok: true,
+    product: {
+      productId,
+      sourceUrl: `https://www.digikala.com/product/dkp-${productId}/`,
+      title,
+      brand,
+      category,
+      price: priceToman,
+      compareAtPrice: compareAtToman,
+      description,
+      imageUrl: mainImage || galleryUrls[0] || '',
+      galleryUrls,
+      colors,
+      specs,
+      stock: availabilityLabel === 'in_stock' ? 10 : 0,
+      rating,
+      availabilityLabel,
+    },
+  });
 });
 
 // 2b. Test AI Provider Connectivity from Super Admin

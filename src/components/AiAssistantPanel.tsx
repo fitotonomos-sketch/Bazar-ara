@@ -73,12 +73,13 @@ export function AiAssistantPanel({
 
   const catalogContext = products
     .filter((p) => p.status === 'published' && p.stock > 0)
-    .slice(0, 30)
+    .slice(0, 25)
     .map(
       (p) =>
-        `- ${p.title} | دسته: ${p.category} | فروشنده: ${p.storeName} | قیمت: ${formatToman(p.price)} | موجودی: ${p.stock}`
+        `- ${p.title.slice(0, 70)} | ${p.category.slice(0, 30)} | ${p.storeName.slice(0, 30)} | ${formatToman(p.price)}`
     )
-    .join('\n');
+    .join('\n')
+    .slice(0, 5500);
 
   const activeProvider = integrationConfig.aiActiveProvider || 'gemini';
   const activeModel =
@@ -110,16 +111,15 @@ export function AiAssistantPanel({
         body: JSON.stringify({
           mode: 'shopping_advisor',
           prompt: trimmed,
-          context: `لیست کالاهای موجود در ${siteSettings.siteName}:\n${catalogContext}`,
+          context: catalogContext
+            ? `لیست کالاهای موجود در ${siteSettings.siteName}:\n${catalogContext}`
+            : undefined,
           provider: activeProvider,
           model: activeModel || undefined,
-          customBaseUrl:
-            activeProvider === 'custom' ? integrationConfig.aiCustomBaseUrl || undefined : undefined,
-          systemPrompt: integrationConfig.aiSystemPromptShopping || undefined,
+          systemPrompt: integrationConfig.aiSystemPromptShopping
+            ? integrationConfig.aiSystemPromptShopping.slice(0, 2400)
+            : undefined,
           fallbackToGemini: integrationConfig.aiFallbackToGemini !== false,
-          maxPromptLength: maxLen,
-          dailyLimit: siteSettings.aiDailyLimit ?? integrationConfig.aiDailyLimitPerUser ?? 30,
-          cooldownSec: integrationConfig.aiRequestCooldownSec ?? 3,
         }),
       });
       const rawText = await res.text();

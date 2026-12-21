@@ -15,8 +15,11 @@ interface AdminCampaignsTabProps {
   products: Product[];
   stores: Store[];
   categories: SiteCategory[];
+  promoTickerEnabled?: boolean;
+  promoTickerText?: string;
   busy?: boolean;
   onChange: (next: PromotionCampaign[]) => void;
+  onChangeTicker?: (patch: { promoTickerEnabled?: boolean; promoTickerText?: string }) => void;
   onSave: () => void;
 }
 
@@ -39,7 +42,18 @@ const emptyCampaign = (): PromotionCampaign => ({
   secondaryColor: '#6D0D20',
 });
 
-export function AdminCampaignsTab({ campaigns, products, stores, categories, busy, onChange, onSave }: AdminCampaignsTabProps) {
+export function AdminCampaignsTab({
+  campaigns,
+  products,
+  stores,
+  categories,
+  promoTickerEnabled = true,
+  promoTickerText = '',
+  busy,
+  onChange,
+  onChangeTicker,
+  onSave,
+}: AdminCampaignsTabProps) {
   const [draft, setDraft] = useState<PromotionCampaign | null>(null);
   const [productIdsText, setProductIdsText] = useState('');
   const sorted = useMemo(() => [...campaigns].sort((a, b) => Number(b.active) - Number(a.active)), [campaigns]);
@@ -137,6 +151,52 @@ export function AdminCampaignsTab({ campaigns, products, stores, categories, bus
           <Summary label="محصولات منتشرشده" value={products.filter((item) => item.status === 'published').length} />
         </div>
       </section>
+
+      {onChangeTicker && (
+        <section className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-[#12151B] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 className="text-sm font-bold text-neutral-900 dark:text-white">
+                نوار متحرک تبلیغات ویژه بالای سایت
+              </h4>
+              <p className="mt-0.5 text-xs text-neutral-500">
+                کمپین‌های فعال (به‌همراه کد تخفیف قابل کپی) و مبلغ ارسال رایگان به‌صورت خودکار در این نوار نمایش داده می‌شوند.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={promoTickerEnabled}
+                onChange={(e) => onChangeTicker({ promoTickerEnabled: e.target.checked })}
+                className="accent-[#C81E3A] h-4 w-4"
+              />
+              <span>نمایش نوار متحرک</span>
+            </label>
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+              پیام‌های اضافی دلخواه (برای جدا کردن چند پیام از علامت | استفاده کنید)
+            </label>
+            <input
+              value={promoTickerText}
+              onChange={(e) => onChangeTicker({ promoTickerText: e.target.value.slice(0, 400) })}
+              maxLength={400}
+              placeholder="مثال: ارسال سریع به سراسر کشور | تضمین اصالت کالا | پشتیبانی ۷ روز هفته"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+            />
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSave}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" /> ذخیره تنظیمات نوار و کمپین‌ها
+            </button>
+          </div>
+        </section>
+      )}
 
       {draft && draftPreviewTheme && (
         <section className="smooth-enter rounded-2xl border border-[#C81E3A]/30 bg-white p-5 dark:bg-[#12151B] space-y-5">
