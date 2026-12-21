@@ -55,18 +55,21 @@ service cloud.firestore {
       return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
     }
 
-    function isValidUrlString(val, maxLen) {
+    function isSafeHref(val, maxLen) {
       return val is string && val.size() <= maxLen && (
         val == '' ||
         (val.size() >= 8 && val[0:8] == 'https://') ||
-        (val.size() >= 7 && val[0:7] == 'http://') ||
+        (val.size() >= 7 && val[0:7] == 'http://')
+      );
+    }
+
+    function isValidUrlString(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val == '' ||
         (val.size() >= 2 && val[0:1] == '/' && val[1:2] != '/') ||
-        (val.size() >= 23 && val[0:23] == 'data:image/webp;base64,') ||
-        (val.size() >= 23 && val[0:23] == 'data:image/jpeg;base64,') ||
-        (val.size() >= 22 && val[0:22] == 'data:image/png;base64,') ||
-        (val.size() >= 22 && val[0:22] == 'data:image/gif;base64,') ||
-        (val.size() >= 19 && val[0:19] == 'data:image/svg+xml;') ||
-        (val.size() >= 19 && val[0:19] == 'data:image/svg+xml,')
+        (val.size() >= 8 && val[0:8] == 'https://') ||
+        (val.size() >= 7 && val[0:7] == 'http://') ||
+        (val.size() >= 19 && val[0:11] == 'data:image/')
       );
     }
 
@@ -98,6 +101,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'email', 'name', 'role', 'vendorId', 'username', 'inviteId', 'status',
           'canManageProducts', 'canManageOrders', 'canUseAi', 'canManageBranding',
+          'maxProducts', 'maxFeaturedProducts', 'maxDiscountPercent', 'maxStockPerProduct',
+          'maxDailyAiRequests', 'maxImagesPerProduct', 'canEditPrices', 'canDeleteProducts',
+          'canPublishDirectly', 'canViewCustomerPhone', 'customCommissionRate', 'credentialNote',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
@@ -112,6 +118,18 @@ service cloud.firestore {
         isOptionalBool(data, 'canManageOrders') &&
         isOptionalBool(data, 'canUseAi') &&
         isOptionalBool(data, 'canManageBranding') &&
+        isOptionalNumber(data, 'maxProducts', 0, 5000) &&
+        isOptionalNumber(data, 'maxFeaturedProducts', 0, 500) &&
+        isOptionalNumber(data, 'maxDiscountPercent', 0, 90) &&
+        isOptionalNumber(data, 'maxStockPerProduct', 0, 1000000) &&
+        isOptionalNumber(data, 'maxDailyAiRequests', 0, 500) &&
+        isOptionalNumber(data, 'maxImagesPerProduct', 1, 4) &&
+        isOptionalBool(data, 'canEditPrices') &&
+        isOptionalBool(data, 'canDeleteProducts') &&
+        isOptionalBool(data, 'canPublishDirectly') &&
+        isOptionalBool(data, 'canViewCustomerPhone') &&
+        isOptionalNumber(data, 'customCommissionRate', 0, 80) &&
+        isOptionalString(data, 'credentialNote', 300) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -121,7 +139,11 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'email', 'username', 'name', 'vendorId', 'storeName', 'status',
           'authUid', 'hasPasswordAuth', 'canManageProducts', 'canManageOrders',
-          'canUseAi', 'createdAt', 'updatedAt'
+          'canUseAi',
+          'maxProducts', 'maxFeaturedProducts', 'maxDiscountPercent', 'maxStockPerProduct',
+          'maxDailyAiRequests', 'maxImagesPerProduct', 'canEditPrices', 'canDeleteProducts',
+          'canPublishDirectly', 'canViewCustomerPhone', 'customCommissionRate', 'credentialNote',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
@@ -135,6 +157,18 @@ service cloud.firestore {
         isOptionalBool(data, 'canManageProducts') &&
         isOptionalBool(data, 'canManageOrders') &&
         isOptionalBool(data, 'canUseAi') &&
+        isOptionalNumber(data, 'maxProducts', 0, 5000) &&
+        isOptionalNumber(data, 'maxFeaturedProducts', 0, 500) &&
+        isOptionalNumber(data, 'maxDiscountPercent', 0, 90) &&
+        isOptionalNumber(data, 'maxStockPerProduct', 0, 1000000) &&
+        isOptionalNumber(data, 'maxDailyAiRequests', 0, 500) &&
+        isOptionalNumber(data, 'maxImagesPerProduct', 1, 4) &&
+        isOptionalBool(data, 'canEditPrices') &&
+        isOptionalBool(data, 'canDeleteProducts') &&
+        isOptionalBool(data, 'canPublishDirectly') &&
+        isOptionalBool(data, 'canViewCustomerPhone') &&
+        isOptionalNumber(data, 'customCommissionRate', 0, 80) &&
+        isOptionalString(data, 'credentialNote', 300) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -249,8 +283,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'customerUid', 'customerName', 'customerPhone', 'shippingAddress',
-          'postalCode', 'items', 'storeIds', 'totalAmount', 'paymentMethod',
-          'paymentGateway', 'paymentStatus', 'trackingCode', 'status',
+          'postalCode', 'items', 'storeIds', 'totalAmount',
+          'promotionCode', 'promotionCampaignId', 'promotionCampaignIds', 'discountAmount',
+          'paymentMethod', 'paymentGateway', 'paymentStatus', 'trackingCode', 'status',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -262,6 +297,10 @@ service cloud.firestore {
         data.items is list && data.items.size() >= 1 && data.items.size() <= 20 && data.items[0] is map &&
         data.storeIds is list && data.storeIds.size() >= 1 && data.storeIds.size() <= 10 && data.storeIds[0] is string &&
         data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000000 &&
+        isOptionalString(data, 'promotionCode', 40) &&
+        isOptionalString(data, 'promotionCampaignId', 128) &&
+        (!('promotionCampaignIds' in data) || (data.promotionCampaignIds is list && data.promotionCampaignIds.size() <= 20 && (data.promotionCampaignIds.size() == 0 || data.promotionCampaignIds[0] is string))) &&
+        isOptionalNumber(data, 'discountAmount', 0, 100000000000) &&
         data.paymentMethod in ['gateway', 'cod'] &&
         data.paymentGateway in ['zarinpal', 'idpay', 'payping', 'sadad', 'cod'] &&
         data.paymentStatus in ['pending', 'paid', 'failed'] &&
@@ -293,6 +332,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'applicantUid', 'applicantName', 'storeName', 'storeCategory',
           'phone', 'email', 'city', 'description', 'status', 'reviewNote',
+          'managerMessage', 'assignedUsername', 'assignedPassword', 'assignedStoreId',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -306,8 +346,41 @@ service cloud.firestore {
         data.description is string && data.description.size() <= 1000 &&
         data.status in ['pending', 'approved', 'rejected'] &&
         isOptionalString(data, 'reviewNote', 500) &&
+        isOptionalString(data, 'managerMessage', 1000) &&
+        isOptionalString(data, 'assignedUsername', 32) &&
+        isOptionalString(data, 'assignedPassword', 128) &&
+        isOptionalString(data, 'assignedStoreId', 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isSiteColorsOk(data) {
+      return (!('primaryColor' in data) || (data.primaryColor is string && data.primaryColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+        (!('secondaryColor' in data) || (data.secondaryColor is string && data.secondaryColor.matches('^#[0-9a-fA-F]{6}$')));
+    }
+
+    function isValidSiteSettingsCore(data) {
+      return data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 100 &&
+        isSiteColorsOk(data) &&
+        (!('defaultTheme' in data) || data.defaultTheme in ['light', 'dark', 'system']) &&
+        isOptionalNumber(data, 'defaultCommissionRate', 0, 80) &&
+        isOptionalNumber(data, 'taxRatePercent', 0, 30) &&
+        isOptionalNumber(data, 'freeShippingThreshold', 0, 1000000000) &&
+        (!('aiMaxPromptLength' in data) || (data.aiMaxPromptLength is int && data.aiMaxPromptLength >= 50 && data.aiMaxPromptLength <= 2000)) &&
+        (!('aiDailyLimit' in data) || (data.aiDailyLimit is int && data.aiDailyLimit >= 1 && data.aiDailyLimit <= 500));
+    }
+
+    function isValidSiteSettingsMeta(data) {
+      return (!('faviconUrl' in data) || isValidUrlString(data.faviconUrl, 60000)) &&
+        (!('logoUrl' in data) || isValidUrlString(data.logoUrl, 90000)) &&
+        (!('heroBannerUrl' in data) || isValidUrlString(data.heroBannerUrl, 200000)) &&
+        (!('secondaryBannerUrl' in data) || isValidUrlString(data.secondaryBannerUrl, 200000)) &&
+        (!('ogImageUrl' in data) || isValidUrlString(data.ogImageUrl, 200000)) &&
+        (!('enamadLogoUrl' in data) || isValidUrlString(data.enamadLogoUrl, 90000)) &&
+        (!('samandehiLogoUrl' in data) || isValidUrlString(data.samandehiLogoUrl, 90000)) &&
+        (!('enamadVerifyUrl' in data) || isSafeHref(data.enamadVerifyUrl, 500)) &&
+        (!('samandehiVerifyUrl' in data) || isSafeHref(data.samandehiVerifyUrl, 500)) &&
+        (!('footerSignatureUrl' in data) || isSafeHref(data.footerSignatureUrl, 300));
     }
 
     function isValidSiteSettings(data) {
@@ -319,7 +392,7 @@ service cloud.firestore {
           'catalogTitle', 'navProductsLabel', 'navStoresLabel', 'navSellLabel', 'navAiLabel',
           'primaryColor', 'secondaryColor', 'glassEffectEnabled', 'maintenanceMode', 'maintenanceMessage',
           'seoTitle', 'seoDescription', 'seoKeywords', 'ogTitle', 'ogDescription',
-          'ogImageUrl', 'canonicalUrl', 'categories', 'customSections', 'sectionSeo', 'categorySeo', 'enamadCode',
+          'ogImageUrl', 'canonicalUrl', 'googleSiteVerification', 'categories', 'customSections', 'sectionSeo', 'categorySeo', 'campaigns', 'enamadCode',
           'enamadVerifyUrl', 'enamadLogoUrl', 'samandehiCode', 'samandehiVerifyUrl', 'samandehiLogoUrl',
           'enamadEnabled', 'samandehiEnabled', 'paymentEnabled', 'smsEnabled',
           'telegramEnabled', 'vendorSignupEnabled', 'showSecondaryBanner',
@@ -332,78 +405,14 @@ service cloud.firestore {
           'contactPhone', 'contactEmail',
           'socialTelegram', 'socialInstagram', 'updatedAt'
         ]) &&
-        data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 100 &&
-        isOptionalString(data, 'siteTagline', 180) &&
-        (!('faviconUrl' in data) || isValidUrlString(data.faviconUrl, 60000)) &&
-        (!('logoUrl' in data) || isValidUrlString(data.logoUrl, 90000)) &&
-        (!('heroBannerUrl' in data) || isValidUrlString(data.heroBannerUrl, 200000)) &&
-        isOptionalString(data, 'heroTitle', 160) &&
-        isOptionalString(data, 'heroSubtitle', 360) &&
-        isOptionalString(data, 'heroCtaText', 60) &&
-        (!('secondaryBannerUrl' in data) || isValidUrlString(data.secondaryBannerUrl, 200000)) &&
-        isOptionalString(data, 'secondaryBannerTitle', 160) &&
-        isOptionalString(data, 'secondaryBannerSubtitle', 400) &&
-        isOptionalString(data, 'secondaryBannerCtaText', 60) &&
-        isOptionalString(data, 'catalogTitle', 120) &&
-        isOptionalString(data, 'navProductsLabel', 40) &&
-        isOptionalString(data, 'navStoresLabel', 40) &&
-        isOptionalString(data, 'navSellLabel', 40) &&
-        isOptionalString(data, 'navAiLabel', 40) &&
-        (!('primaryColor' in data) || (data.primaryColor is string && data.primaryColor.matches('^#[0-9a-fA-F]{6}$'))) &&
-        (!('secondaryColor' in data) || (data.secondaryColor is string && data.secondaryColor.matches('^#[0-9a-fA-F]{6}$'))) &&
-        isOptionalBool(data, 'glassEffectEnabled') &&
-        isOptionalBool(data, 'maintenanceMode') &&
-        isOptionalString(data, 'maintenanceMessage', 400) &&
-        isOptionalString(data, 'seoTitle', 120) &&
-        isOptionalString(data, 'seoDescription', 320) &&
-        isOptionalString(data, 'seoKeywords', 240) &&
-        isOptionalString(data, 'ogTitle', 120) &&
-        isOptionalString(data, 'ogDescription', 320) &&
-        (!('ogImageUrl' in data) || isValidUrlString(data.ogImageUrl, 200000)) &&
-        isOptionalString(data, 'canonicalUrl', 300) &&
-        (!('categories' in data) || (data.categories is list && data.categories.size() <= 24 && (data.categories.size() == 0 || data.categories[0] is map))) &&
-        (!('customSections' in data) || (data.customSections is list && data.customSections.size() <= 12 && (data.customSections.size() == 0 || data.customSections[0] is map))) &&
+        isValidSiteSettingsCore(data) &&
+        isValidSiteSettingsMeta(data) &&
+        (!('categories' in data) || (data.categories is list && data.categories.size() <= 24)) &&
+        (!('customSections' in data) || (data.customSections is list && data.customSections.size() <= 12)) &&
         (!('sectionSeo' in data) || (data.sectionSeo is map && data.sectionSeo.size() <= 10)) &&
         (!('categorySeo' in data) || (data.categorySeo is map && data.categorySeo.size() <= 24)) &&
-        isOptionalString(data, 'enamadCode', 200) &&
-        (!('enamadVerifyUrl' in data) || isValidUrlString(data.enamadVerifyUrl, 500)) &&
-        (!('enamadLogoUrl' in data) || isValidUrlString(data.enamadLogoUrl, 90000)) &&
-        isOptionalString(data, 'samandehiCode', 200) &&
-        (!('samandehiVerifyUrl' in data) || isValidUrlString(data.samandehiVerifyUrl, 500)) &&
-        (!('samandehiLogoUrl' in data) || isValidUrlString(data.samandehiLogoUrl, 90000)) &&
-        isOptionalBool(data, 'enamadEnabled') &&
-        isOptionalBool(data, 'samandehiEnabled') &&
-        isOptionalBool(data, 'paymentEnabled') &&
-        isOptionalBool(data, 'smsEnabled') &&
-        isOptionalBool(data, 'telegramEnabled') &&
-        isOptionalBool(data, 'vendorSignupEnabled') &&
-        isOptionalBool(data, 'showSecondaryBanner') &&
-        isOptionalBool(data, 'showUtilityBar') &&
-        isOptionalBool(data, 'darkModeAllowed') &&
-        (!('defaultTheme' in data) || data.defaultTheme in ['light', 'dark', 'system']) &&
-        isOptionalBool(data, 'forceTheme') &&
-        isOptionalNumber(data, 'defaultCommissionRate', 0, 80) &&
-        isOptionalNumber(data, 'taxRatePercent', 0, 30) &&
-        isOptionalBool(data, 'aiEnabled') &&
-        isOptionalString(data, 'aiTitle', 100) &&
-        isOptionalString(data, 'aiSubtitle', 260) &&
-        isOptionalString(data, 'aiWelcomeMessage', 600) &&
-        (!('aiQuickPrompts' in data) || (data.aiQuickPrompts is list && data.aiQuickPrompts.size() <= 8 && (data.aiQuickPrompts.size() == 0 || data.aiQuickPrompts[0] is string))) &&
-        (!('aiMaxPromptLength' in data) || (data.aiMaxPromptLength is int && data.aiMaxPromptLength >= 50 && data.aiMaxPromptLength <= 2000)) &&
-        (!('aiDailyLimit' in data) || (data.aiDailyLimit is int && data.aiDailyLimit >= 1 && data.aiDailyLimit <= 500)) &&
-        isOptionalBool(data, 'aiModesShoppingEnabled') &&
-        isOptionalBool(data, 'aiModesCopyEnabled') &&
-        isOptionalBool(data, 'aiModesSeoEnabled') &&
-        isOptionalBool(data, 'aiModesInsightEnabled') &&
-        isOptionalNumber(data, 'freeShippingThreshold', 0, 1000000000) &&
-        isOptionalString(data, 'footerAbout', 600) &&
-        isOptionalString(data, 'footerCopyright', 200) &&
-        isOptionalString(data, 'footerSignatureText', 120) &&
-        (!('footerSignatureUrl' in data) || isValidUrlString(data.footerSignatureUrl, 300)) &&
-        isOptionalString(data, 'contactPhone', 40) &&
-        isOptionalString(data, 'contactEmail', 200) &&
-        isOptionalString(data, 'socialTelegram', 200) &&
-        isOptionalString(data, 'socialInstagram', 200) &&
+        (!('campaigns' in data) || (data.campaigns is list && data.campaigns.size() <= 50)) &&
+        (!('aiQuickPrompts' in data) || (data.aiQuickPrompts is list && data.aiQuickPrompts.size() <= 8)) &&
         data.updatedAt is timestamp;
     }
 
@@ -747,10 +756,10 @@ service cloud.firestore {
     match /vendorInvites/{inviteId} {
       allow get: if isValidId(inviteId) && (
         isSuperAdmin() ||
-        (isVerified() && existing().email == request.auth.token.email)
+        (isVerified() && 'email' in request.auth.token && request.auth.token.email is string && existing().email == request.auth.token.email.lower())
       );
       allow list: if isSuperAdmin() ||
-        (isVerified() && resource.data.email == request.auth.token.email);
+        (isVerified() && 'email' in request.auth.token && request.auth.token.email is string && resource.data.email == request.auth.token.email.lower());
       allow create: if isSuperAdmin() &&
         isValidId(inviteId) &&
         isValidVendorInvite(incoming()) &&

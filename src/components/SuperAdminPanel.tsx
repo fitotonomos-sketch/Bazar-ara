@@ -1,5 +1,5 @@
 import { apiUrl } from '../lib/api';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Check,
@@ -39,7 +39,8 @@ import { AdminBackendSyncTab } from './AdminBackendSyncTab';
 import { AdminAccountingTab, AdminSecurityTab } from './AdminAccountingAndSecurityTabs';
 import { AdminSeoManager } from './AdminSeoManager';
 import { AdminCategoriesTab } from './AdminCategoriesTab';
-import { AdminApplicationsTab } from './AdminApplicationsTab';
+import { AdminApplicationsTab, type ApplicationDecisionPayload } from './AdminApplicationsTab';
+import { AdminVendorLimitsEditor } from './AdminVendorLimitsEditor';
 import { AdminSectionsTab } from './AdminSectionsTab';
 import { AdminHealthChecklist } from './AdminHealthChecklist';
 import { AdminPerformancePanel } from './AdminPerformancePanel';
@@ -87,7 +88,13 @@ import {
   slugifyAscii,
   toMillis,
 } from '../lib/format';
-import { SITE_IMAGES, SHOWCASE_PRODUCTS, SHOWCASE_STORES } from '../data/showcase';
+import {
+  DEFAULT_PROMOTION_CAMPAIGNS,
+  DEFAULT_SITE_SETTINGS,
+  SITE_IMAGES,
+  SHOWCASE_PRODUCTS,
+  SHOWCASE_STORES,
+} from '../data/showcase';
 import { getBackendToken } from '../lib/backendSession';
 import type {
   AdminMember,
@@ -140,7 +147,7 @@ function formatAdminError(err: unknown, fallback: string): string {
   const msg = errObj?.message || '';
   const hint =
     code === 'permission-denied' || msg.includes('permission-denied')
-      ? 'دسترسی مدیر اصلی تایید نشد. مطمئن شوید با ایمیل تاییدشده fitotonomos@gmail.com وارد شده‌اید.'
+      ? 'درخواست توسط قوانین امنیتی پایگاه داده رد شد. ایمیل تاییدشده مدیر اصلی (fitotonomos@gmail.com) و معتبر بودن فیلدهای فرم (آدرس تصاویر، رنگ‌ها و اعداد) را بررسی کنید.'
       : code === 'not-found' || msg.includes('No document to update')
       ? 'این رکورد هنوز در پایگاه داده ذخیره نشده است. ابتدا داده‌های اولیه را بارگذاری کنید.'
       : code === 'unavailable'
@@ -313,7 +320,7 @@ function buildSanitizedSiteSettings(cms: SiteSettings): { data: Record<string, u
             labelKeyword: (s.labelKeyword || '').trim().slice(0, 60),
             minDiscount: clampInt(s.minDiscount, 0, 99, 0),
             productIds: Array.isArray(s.productIds)
-              ? s.productIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 8)
+              ? s.productIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 10)
               : [],
             ctaText: (s.ctaText || '').trim().slice(0, 50),
             ctaCategory: (s.ctaCategory || '').trim().slice(0, 60),
@@ -325,27 +332,36 @@ function buildSanitizedSiteSettings(cms: SiteSettings): { data: Record<string, u
         }),
       sectionSeo: sanitizeSeoMap(cms.sectionSeo, 10),
       categorySeo: sanitizeSeoMap(cms.categorySeo, 24),
-      campaigns: (Array.isArray(cms.campaigns) ? cms.campaigns : []).slice(0, 50).map((campaign) => ({
-        id: String(campaign.id || makeSafeId('cmp')).slice(0, 80),
-        name: String(campaign.name || '').trim().slice(0, 100),
-        description: String(campaign.description || '').trim().slice(0, 300),
-        type: campaign.type === 'fixed' ? 'fixed' : 'percentage',
-        value: campaign.type === 'fixed'
-          ? clampInt(campaign.value, 1, 1000000000, 1)
-          : clampInt(campaign.value, 1, 90, 10),
-        scope: ['category', 'store', 'products'].includes(campaign.scope) ? campaign.scope : 'all',
-        category: String(campaign.category || '').trim().slice(0, 80),
-        storeId: String(campaign.storeId || '').trim().slice(0, 100),
-        productIds: Array.isArray(campaign.productIds) ? campaign.productIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 100) : [],
-        couponCode: String(campaign.couponCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32),
-        minimumOrderAmount: clampInt(campaign.minimumOrderAmount, 0, 1000000000, 0),
-        usageLimit: clampInt(campaign.usageLimit, 0, 100000000, 0),
-        usedCount: clampInt(campaign.usedCount, 0, 100000000, 0),
-        startsAt: String(campaign.startsAt || '').slice(0, 40),
-        endsAt: String(campaign.endsAt || '').slice(0, 40),
-        bannerText: String(campaign.bannerText || '').trim().slice(0, 70),
-        active: campaign.active !== false,
-      })),
+      campaigns: (Array.isArray(cms.campaigns) ? cms.campaigns : []).slice(0, 50).map((campaign) => {
+        const validThemes = ['obsidian', 'crimson', 'emerald', 'sapphire', 'amber', 'glass', 'custom'];
+        const safeTheme = campaign.theme && validThemes.includes(campaign.theme) ? campaign.theme : 'crimson';
+        const safeAccent = normalizeHexColor(campaign.accentColor, '#C81E3A');
+        const safeSecondary = normalizeHexColor(campaign.secondaryColor, '#6D0D20');
+        return {
+          id: String(campaign.id || makeSafeId('cmp')).slice(0, 80),
+          name: String(campaign.name || '').trim().slice(0, 100),
+          description: String(campaign.description || '').trim().slice(0, 300),
+          type: campaign.type === 'fixed' ? 'fixed' : 'percentage',
+          value: campaign.type === 'fixed'
+            ? clampInt(campaign.value, 1, 1000000000, 1)
+            : clampInt(campaign.value, 1, 90, 10),
+          scope: ['category', 'store', 'products'].includes(campaign.scope) ? campaign.scope : 'all',
+          category: String(campaign.category || '').trim().slice(0, 80),
+          storeId: String(campaign.storeId || '').trim().slice(0, 100),
+          productIds: Array.isArray(campaign.productIds) ? campaign.productIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 100) : [],
+          couponCode: String(campaign.couponCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32),
+          minimumOrderAmount: clampInt(campaign.minimumOrderAmount, 0, 1000000000, 0),
+          usageLimit: clampInt(campaign.usageLimit, 0, 100000000, 0),
+          usedCount: clampInt(campaign.usedCount, 0, 100000000, 0),
+          startsAt: String(campaign.startsAt || '').slice(0, 40),
+          endsAt: String(campaign.endsAt || '').slice(0, 40),
+          bannerText: String(campaign.bannerText || '').trim().slice(0, 70),
+          theme: safeTheme,
+          accentColor: safeAccent,
+          secondaryColor: safeSecondary,
+          active: campaign.active !== false,
+        };
+      }),
       enamadCode: (cms.enamadCode || '').trim().slice(0, 200),
       enamadVerifyUrl: (cms.enamadVerifyUrl || '').trim().slice(0, 500),
       enamadLogoUrl: (cms.enamadLogoUrl || '').trim().slice(0, 90000),
@@ -566,6 +582,7 @@ export function SuperAdminPanel({
   const [invUsername, setInvUsername] = useState('');
   const [invPassword, setInvPassword] = useState('');
   const [invVendorId, setInvVendorId] = useState(stores[0]?.id || '');
+  const [editingInviteId, setEditingInviteId] = useState<string | null>(null);
 
   // Create admin form (direct UID)
   const [newAdminUid, setNewAdminUid] = useState('');
@@ -678,7 +695,7 @@ export function SuperAdminPanel({
     sales: s.salesCount,
   }));
 
-  // Guarded one-click seed (<= 9 documents in one atomic batch)
+  // One-click atomic seed: 7 stores + 60 products + Yalda & Free Zone sections & campaigns
   const seedInitialMarketplace = async () => {
     setBusy(true);
     setFeedback('');
@@ -701,8 +718,33 @@ export function SuperAdminPanel({
           updatedAt: serverTimestamp(),
         });
       }
+      const nextSections = DEFAULT_SITE_SETTINGS.customSections || [];
+      const nextCampaigns = DEFAULT_PROMOTION_CAMPAIGNS;
+      batch.set(
+        doc(db, 'siteSettings', 'global'),
+        {
+          siteName: cms.siteName || DEFAULT_SITE_SETTINGS.siteName,
+          customSections: nextSections,
+          campaigns: nextCampaigns,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
       await batch.commit();
-      showFeedback('۴ فروشگاه و ۱۲ محصول نمونه با موفقیت در پایگاه داده ذخیره شدند.', 'success');
+      setCmsRaw((prev) => ({
+        ...prev,
+        customSections: nextSections,
+        campaigns: nextCampaigns,
+      }));
+      onSettingsSaved({
+        ...cms,
+        customSections: nextSections,
+        campaigns: nextCampaigns,
+      });
+      showFeedback(
+        '۷ فروشگاه، ۶۰ محصول، بخش‌های شب یلدا و منطقه آزاد و کمپین‌های تخفیف با موفقیت ذخیره شدند.',
+        'success'
+      );
       onRefresh();
     } catch (err) {
       showFeedback(formatAdminError(err, 'بارگذاری داده‌های اولیه ناموفق بود'), 'error');
@@ -745,14 +787,59 @@ export function SuperAdminPanel({
           addedProducts += 1;
         }
       }
-      if (addedStores === 0 && addedProducts === 0) {
-        showFeedback('تمام ۴ فروشگاه و ۱۲ محصول نمونه قبلاً در پایگاه داده موجود هستند.', 'info');
+
+      // Ensure Yalda & Free Zone custom sections and campaigns exist in siteSettings
+      const currentSections = Array.isArray(cms.customSections) ? cms.customSections : [];
+      const defaultSections = DEFAULT_SITE_SETTINGS.customSections || [];
+      const mergedSections = [...currentSections];
+      let addedSections = 0;
+      for (const ds of defaultSections) {
+        if (!mergedSections.some((cs) => cs.id === ds.id)) {
+          mergedSections.push(ds);
+          addedSections += 1;
+        }
+      }
+      const currentCampaigns = Array.isArray(cms.campaigns) ? cms.campaigns : [];
+      const mergedCampaigns = [...currentCampaigns];
+      let addedCampaigns = 0;
+      for (const dc of DEFAULT_PROMOTION_CAMPAIGNS) {
+        if (!mergedCampaigns.some((cc) => cc.id === dc.id)) {
+          mergedCampaigns.push(dc);
+          addedCampaigns += 1;
+        }
+      }
+
+      if (addedStores === 0 && addedProducts === 0 && addedSections === 0 && addedCampaigns === 0) {
+        showFeedback('تمام ۷ فروشگاه، ۶۰ محصول، بخش‌های یلدا/منطقه آزاد و کمپین‌ها قبلاً موجود هستند.', 'info');
         setBusy(false);
         return;
       }
+
+      if (addedSections > 0 || addedCampaigns > 0) {
+        batch.set(
+          doc(db, 'siteSettings', 'global'),
+          {
+            siteName: cms.siteName || DEFAULT_SITE_SETTINGS.siteName,
+            customSections: mergedSections,
+            campaigns: mergedCampaigns,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+
       await batch.commit();
+      if (addedSections > 0 || addedCampaigns > 0) {
+        const nextCms = {
+          ...cms,
+          customSections: mergedSections,
+          campaigns: mergedCampaigns,
+        };
+        setCmsRaw(nextCms);
+        onSettingsSaved(nextCms);
+      }
       showFeedback(
-        `${formatNumberFa(addedStores)} فروشگاه و ${formatNumberFa(addedProducts)} محصول دموی جدید اضافه شد.`,
+        `${formatNumberFa(addedStores)} فروشگاه، ${formatNumberFa(addedProducts)} محصول، ${formatNumberFa(addedSections)} بخش و ${formatNumberFa(addedCampaigns)} کمپین جدید اضافه شد.`,
         'success'
       );
       onRefresh();
@@ -763,11 +850,11 @@ export function SuperAdminPanel({
     }
   };
 
-  const saveSettingsOverride = async (nextCms: SiteSettings, successMessage?: string) => {
+  const saveSettingsOverride = async (nextCms: SiteSettings, successMessage?: string): Promise<boolean> => {
     const builtSettings = buildSanitizedSiteSettings(nextCms);
     if (builtSettings.error) {
       showFeedback(builtSettings.error, 'error');
-      return;
+      return false;
     }
     setBusy(true);
     try {
@@ -776,8 +863,11 @@ export function SuperAdminPanel({
       setCmsRaw(nextCms);
       onSettingsSaved(nextCms);
       if (successMessage) showFeedback(successMessage, 'success');
+      return true;
     } catch (err) {
+      console.error('saveSettingsOverride error:', err, Object.keys(builtSettings.data));
       showFeedback(formatAdminError(err, 'ذخیره تنظیمات سایت ناموفق بود'), 'error');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -992,70 +1082,135 @@ export function SuperAdminPanel({
   const handleApplicationDecision = async (
     app: VendorApplication,
     decision: 'approved' | 'rejected',
-    note?: string
+    payload?: ApplicationDecisionPayload
   ) => {
     setBusy(true);
     setFeedback('');
-    const finalNote = (
-      note?.trim() ||
-      (decision === 'approved' ? 'تایید شده توسط مدیر اصلی' : 'نیاز به بررسی تکمیلی')
-    ).slice(0, 500);
+    const finalMessage = (
+      payload?.managerMessage?.trim() ||
+      payload?.note?.trim() ||
+      (decision === 'approved'
+        ? 'درخواست شما تایید شد. فروشگاه و پنل فروشنده فعال گردید.'
+        : 'درخواست شما نیاز به بررسی تکمیلی دارد.')
+    ).slice(0, 1000);
+    const finalNote = finalMessage.slice(0, 500);
+    const cleanUser = payload?.username ? normalizeVendorUsername(payload.username) : '';
+    if (decision === 'approved' && cleanUser && !isValidVendorUsername(cleanUser)) {
+      showFeedback('نام کاربری فروشگاه باید ۳ تا ۳۲ کاراکتر شامل حروف انگلیسی، عدد، خط تیره یا زیرخط باشد.', 'error');
+      setBusy(false);
+      return;
+    }
+    const cleanPass = (payload?.password || '').trim().slice(0, 128);
+    const limits = payload?.limits || {};
+    const maxProducts = limits.maxProducts ?? 50;
+    const maxDiscountPercent = limits.maxDiscountPercent ?? 50;
+    const customCommissionRate = limits.customCommissionRate ?? cms.defaultCommissionRate ?? 8;
+    const canPublishDirectly = limits.canPublishDirectly !== false;
+
     try {
+      let createdAuthUid = '';
+      let authNotice = '';
+      if (decision === 'approved' && cleanPass && app.email.trim()) {
+        const res = await createVendorAuthUser(app.email.trim().toLowerCase(), cleanPass);
+        if (res.uid) createdAuthUid = res.uid;
+        if (res.reason) authNotice = res.reason;
+      }
+
       const batch = writeBatch(db);
-      batch.update(doc(db, 'vendorApplications', app.id), {
+      const storeId = decision === 'approved' ? makeSafeId('store') : '';
+      const appUpdate: Record<string, unknown> = {
         status: decision,
         reviewNote: finalNote,
+        managerMessage: finalMessage,
         updatedAt: serverTimestamp(),
-      });
+      };
       if (decision === 'approved') {
-        const storeId = makeSafeId('store');
+        appUpdate.assignedStoreId = storeId;
+        if (cleanUser) appUpdate.assignedUsername = cleanUser;
+        if (cleanPass) appUpdate.assignedPassword = cleanPass;
+      }
+      batch.update(doc(db, 'vendorApplications', app.id), appUpdate);
+
+      if (decision === 'approved') {
+        const cleanEmail = app.email.trim().toLowerCase();
         batch.set(doc(db, 'stores', storeId), {
           id: storeId,
           name: app.storeName,
           slug: slugifyAscii(app.storeName, 'store'),
           ownerUid: app.applicantUid,
-          ownerEmail: app.email,
+          ownerEmail: cleanEmail,
           description: app.description,
           logoUrl: SITE_IMAGES.smartphone,
           bannerUrl: SITE_IMAGES.hero,
           category: app.storeCategory,
           status: 'active',
-          commissionRate: cms.defaultCommissionRate ?? 8,
+          commissionRate: customCommissionRate,
           rating: 5,
           salesCount: 0,
           city: app.city || 'تهران',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+
+        const limitFields = {
+          maxProducts,
+          maxFeaturedProducts: 5,
+          maxDiscountPercent,
+          maxStockPerProduct: 1000,
+          maxDailyAiRequests: 20,
+          maxImagesPerProduct: 4,
+          canEditPrices: true,
+          canDeleteProducts: true,
+          canPublishDirectly,
+          canViewCustomerPhone: true,
+          customCommissionRate,
+        };
+
+        const inviteId = cleanEmail ? makeSafeId('inv') : '';
         batch.set(doc(db, 'admins', app.applicantUid), {
           uid: app.applicantUid,
-          email: app.email.trim().toLowerCase(),
+          email: cleanEmail,
           name: app.applicantName,
           role: 'vendor_admin',
           vendorId: storeId,
+          ...(cleanUser ? { username: cleanUser } : {}),
+          ...(inviteId ? { inviteId } : {}),
           status: 'active',
           canManageProducts: true,
           canManageOrders: true,
           canUseAi: true,
           canManageBranding: false,
+          ...limitFields,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        if (app.email.trim()) {
-          const inviteId = makeSafeId('inv');
+
+        if (cleanEmail) {
           batch.set(doc(db, 'vendorInvites', inviteId), {
             id: inviteId,
-            email: app.email.trim().toLowerCase(),
+            email: cleanEmail,
+            ...(cleanUser ? { username: cleanUser } : {}),
             name: app.applicantName,
             vendorId: storeId,
             storeName: app.storeName,
             status: 'active',
-            authUid: app.applicantUid,
-            hasPasswordAuth: false,
+            authUid: createdAuthUid || app.applicantUid,
+            hasPasswordAuth: Boolean(cleanPass),
             canManageProducts: true,
             canManageOrders: true,
             canUseAi: true,
+            ...limitFields,
             createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        if (cleanUser && cleanEmail) {
+          batch.set(doc(db, 'vendorHandles', cleanUser), {
+            username: cleanUser,
+            email: cleanEmail,
+            status: 'active',
+            role: 'vendor_admin',
             updatedAt: serverTimestamp(),
           });
         }
@@ -1063,8 +1218,8 @@ export function SuperAdminPanel({
       await batch.commit();
       showFeedback(
         decision === 'approved'
-          ? `فروشگاه «${app.storeName}» تایید و پنل ادمین فروشنده فعال شد.`
-          : 'درخواست رد شد.',
+          ? `فروشگاه «${app.storeName}» تایید شد، پیام مدیر و مشخصات ورود ذخیره گردید.${authNotice ? ` ${authNotice}` : ''}`
+          : 'درخواست رد شد و پیام مدیر برای متقاضی ثبت گردید.',
         'success'
       );
       onRefresh();
@@ -1583,6 +1738,7 @@ export function SuperAdminPanel({
         cmsDirtyRef.current = false;
         onSettingsSaved(cms);
       } catch (err) {
+        console.error('saveModulesSettings siteSettings error:', err, Object.keys(builtSettings.data));
         errors.push(formatAdminError(err, 'ذخیره وضعیت بخش‌ها و تم ناموفق بود'));
       }
     }
@@ -1595,6 +1751,7 @@ export function SuperAdminPanel({
         integDirtyRef.current = false;
         onIntegrationsSaved(integ);
       } catch (err) {
+        console.error('saveModulesSettings integrationConfigs error:', err, Object.keys(builtInteg.data));
         errors.push(formatAdminError(err, 'ذخیره وضعیت سرویس‌ها ناموفق بود'));
       }
     }
@@ -1971,20 +2128,31 @@ export function SuperAdminPanel({
         {/* 1. OVERVIEW */}
         {tab === 'overview' && (
           <div className="space-y-6">
-            {!isLiveCatalog && (
-              <div className="bg-white dark:bg-[#12151B] border border-neutral-200 dark:border-neutral-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <Database className="w-5 h-5 text-[#C81E3A] shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="text-sm font-bold text-neutral-900 dark:text-white">
-                      پایگاه داده آماده ذخیره‌سازی کاتالوگ اولیه است
-                    </h3>
-                    <p className="text-xs text-neutral-500 mt-1">
-                      برای شروع سریع می‌توانید ۴ فروشگاه نمونه و ۱۲ محصول را با یک کلیک در Firestore ذخیره کنید.
-                    </p>
-                  </div>
+            <div className="bg-white dark:bg-[#12151B] border border-neutral-200 dark:border-neutral-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Database className="w-5 h-5 text-[#C81E3A] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-neutral-900 dark:text-white">
+                    {!isLiveCatalog
+                      ? 'پایگاه داده آماده ذخیره‌سازی کاتالوگ اولیه است'
+                      : 'بارگذاری و همگام‌سازی داده‌های دمو'}
+                  </h3>
+                  <p className="text-xs text-neutral-500 mt-1">
+                    با یک کلیک می‌توانید ۷ فروشگاه نمونه، ۶۰ محصول، طرح فروش شگفت‌انگیز شب یلدا و منطقه آزاد را در Firestore ذخیره یا تکمیل کنید.
+                  </p>
                 </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void syncMissingDemoProducts()}
+                  className="px-4 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-medium hover:border-[#C81E3A] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  {busy ? 'در حال ثبت...' : 'همگام‌سازی موارد جدید'}
+                </button>
+                <button
+                  type="button"
                   disabled={busy}
                   onClick={() => void seedInitialMarketplace()}
                   className="px-4 py-2.5 rounded-lg bg-[#C81E3A] text-white text-xs font-medium hover:bg-[#A5162E] disabled:opacity-50 whitespace-nowrap cursor-pointer"
@@ -1992,7 +2160,7 @@ export function SuperAdminPanel({
                   {busy ? 'در حال ثبت...' : 'بارگذاری داده‌های اولیه'}
                 </button>
               </div>
-            )}
+            </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white dark:bg-[#12151B] border border-neutral-200 dark:border-neutral-800 rounded-xl p-5">
@@ -2086,19 +2254,29 @@ export function SuperAdminPanel({
         {/* 2. STORES & VENDOR APPLICATIONS */}
         {tab === 'stores' && (
           <div className="space-y-6">
-            {stores.length === 0 && (
-              <div className="glass-surface border border-white/70 dark:border-neutral-800/80 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <Database className="w-5 h-5 text-[#C81E3A] shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="text-sm font-bold text-neutral-900 dark:text-white">
-                      هنوز فروشگاهی در پایگاه داده واقعی ثبت نشده است
-                    </h3>
-                    <p className="text-xs text-neutral-500 mt-1">
-                      می‌توانید ۴ فروشگاه و ۱۲ محصول نمونه را با یک کلیک ذخیره کنید یا از فرم پایین فروشگاه خودتان را بسازید.
-                    </p>
-                  </div>
+            <div className="glass-surface border border-white/70 dark:border-neutral-800/80 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Database className="w-5 h-5 text-[#C81E3A] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-neutral-900 dark:text-white">
+                    {stores.length === 0
+                      ? 'هنوز فروشگاهی در پایگاه داده واقعی ثبت نشده است'
+                      : 'بارگذاری و تکمیل فروشگاه‌ها و محصولات دمو'}
+                  </h3>
+                  <p className="text-xs text-neutral-500 mt-1">
+                    می‌توانید ۷ فروشگاه، ۶۰ محصول، بخش‌های شب یلدا و منطقه آزاد و کمپین‌های تخفیف را با یک کلیک ذخیره یا همگام‌سازی کنید.
+                  </p>
                 </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void syncMissingDemoProducts()}
+                  className="px-4 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-medium hover:border-[#C81E3A] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  {busy ? 'در حال ثبت...' : 'همگام‌سازی موارد جدید'}
+                </button>
                 <button
                   type="button"
                   disabled={busy}
@@ -2108,7 +2286,7 @@ export function SuperAdminPanel({
                   {busy ? 'در حال ثبت...' : 'بارگذاری داده‌های اولیه'}
                 </button>
               </div>
-            )}
+            </div>
             {pendingApps > 0 && (
               <div className="bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
@@ -2418,53 +2596,98 @@ export function SuperAdminPanel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800/70">
-                  {vendorInvites.map((inv) => (
-                    <tr key={inv.id}>
-                      <td className="py-3 px-4">
-                        <p className="font-semibold text-xs text-neutral-900 dark:text-white">{inv.name}</p>
-                        <p className="text-[11px] text-neutral-500 font-mono-tabular" dir="ltr">
-                          {inv.email}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 text-xs font-mono-tabular text-neutral-600 dark:text-neutral-300" dir="ltr">
-                        {inv.username ? `@${inv.username}` : 'فقط جیمیل'}
-                      </td>
-                      <td className="py-3 px-4 text-xs">{inv.storeName}</td>
-                      <td className="py-3 px-4">
-                        <button
-                          onClick={() => void toggleInviteStatus(inv)}
-                          className={`text-xs font-medium cursor-pointer ${
-                            inv.status === 'active'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-rose-600'
-                          }`}
-                        >
-                          {inv.status === 'active' ? 'فعال' : 'تعلیق موقت'}
-                        </button>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void sendResetForEmail(inv.email)}
-                            className="text-[11px] text-[#C81E3A] hover:underline whitespace-nowrap cursor-pointer"
-                          >
-                            ارسال لینک تغییر رمز
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void deleteVendorInvite(inv)}
-                            className="p-1 text-neutral-400 hover:text-rose-600 cursor-pointer"
-                            aria-label="حذف از فهرست مجاز"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {vendorInvites.map((inv) => {
+                    const isEditing = editingInviteId === inv.id;
+                    const linkedAdmin =
+                      admins.find((a) => a.uid === inv.authUid) ||
+                      admins.find((a) => a.email.toLowerCase() === inv.email.toLowerCase());
+                    const linkedStore = stores.find((s) => s.id === inv.vendorId);
+                    const linkedApp = applications.find(
+                      (ap) =>
+                        ap.assignedStoreId === inv.vendorId ||
+                        ap.email.toLowerCase() === inv.email.toLowerCase()
+                    );
+                    const effMaxProd = linkedAdmin?.maxProducts ?? inv.maxProducts ?? 50;
+                    const effMaxDisc = linkedAdmin?.maxDiscountPercent ?? inv.maxDiscountPercent ?? 50;
+                    return (
+                      <Fragment key={inv.id}>
+                        <tr>
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-xs text-neutral-900 dark:text-white">{inv.name}</p>
+                            <p className="text-[11px] text-neutral-500 font-mono-tabular" dir="ltr">
+                              {inv.email}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 text-xs font-mono-tabular text-neutral-600 dark:text-neutral-300" dir="ltr">
+                            {inv.username ? `@${inv.username}` : 'فقط جیمیل'}
+                          </td>
+                          <td className="py-3 px-4 text-xs">
+                            <p>{inv.storeName}</p>
+                            <p className="text-[10px] text-neutral-500 tabular-nums mt-0.5">
+                              سقف {formatNumberFa(effMaxProd)} کالا · تخفیف تا {formatNumberFa(effMaxDisc)}٪
+                            </p>
+                          </td>
+                          <td className="py-3 px-4">
+                            <button
+                              onClick={() => void toggleInviteStatus(inv)}
+                              className={`text-xs font-medium cursor-pointer ${
+                                inv.status === 'active'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-rose-600'
+                              }`}
+                            >
+                              {inv.status === 'active' ? 'فعال' : 'تعلیق موقت'}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingInviteId(isEditing ? null : inv.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-neutral-300 dark:border-neutral-700 text-[11px] font-medium hover:border-[#C81E3A] cursor-pointer whitespace-nowrap"
+                              >
+                                <SlidersHorizontal className="w-3 h-3 text-[#C81E3A]" />
+                                {isEditing ? 'بستن' : 'محدودیت‌ها و رمز'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void sendResetForEmail(inv.email)}
+                                className="text-[11px] text-[#C81E3A] hover:underline whitespace-nowrap cursor-pointer"
+                              >
+                                ریست رمز
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void deleteVendorInvite(inv)}
+                                className="p-1 text-neutral-400 hover:text-rose-600 cursor-pointer"
+                                aria-label="حذف از فهرست مجاز"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        {isEditing && (
+                          <tr>
+                            <td colSpan={5} className="p-0">
+                              <AdminVendorLimitsEditor
+                                invite={inv}
+                                linkedAdmin={linkedAdmin}
+                                linkedStore={linkedStore}
+                                linkedApplication={linkedApp}
+                                onSendPasswordReset={sendResetForEmail}
+                                onFeedback={showFeedback}
+                                onSaved={onRefresh}
+                                onClose={() => setEditingInviteId(null)}
+                              />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                   {vendorInvites.length === 0 && (
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-xs text-neutral-500">
@@ -2973,7 +3196,7 @@ export function SuperAdminPanel({
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-medium hover:border-[#C81E3A] cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   <Database className="w-3.5 h-3.5 text-[#C81E3A]" />
-                  افزودن محصولات دمو
+                  همگام‌سازی ۷ فروشگاه و ۶۰ محصول دمو
                 </button>
                 {(selectedProductStoreId !== 'all' || selectedProductCategory !== 'all' || productStatusFilter !== 'all' || productStockFilter !== 'all') && (
                   <button

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Product, PromotionCampaign } from '../types';
 import { getProductPricing } from '../lib/promotions';
+import { resolveCampaignTheme } from '../lib/campaignThemes';
 import {
   AVAILABILITY_LABELS,
   formatNumberFa,
@@ -62,6 +63,7 @@ export function ProductDetailModal({ product, campaigns, onClose, onAddToCart }:
 
   const pricing = getProductPricing(product, campaigns);
   const discount = pricing.discountPercent;
+  const campaignTheme = pricing.campaign ? resolveCampaignTheme(pricing.campaign) : null;
   const effectiveAvailability = getEffectiveAvailability(product);
   const availabilityMeta = AVAILABILITY_LABELS[effectiveAvailability];
   const orderable = isProductOrderable(product);
@@ -290,7 +292,10 @@ export function ProductDetailModal({ product, campaigns, onClose, onAddToCart }:
                       <span className="line-through text-neutral-400 tabular-nums">
                         {formatToman(pricing.originalPrice)}
                       </span>
-                      <span className="text-[#C81E3A] font-bold tabular-nums">
+                      <span
+                        style={campaignTheme?.noteStyle}
+                        className="text-[#C81E3A] font-bold tabular-nums"
+                      >
                         {formatNumberFa(discount)}٪ تخفیف
                       </span>
                     </div>
@@ -298,7 +303,14 @@ export function ProductDetailModal({ product, campaigns, onClose, onAddToCart }:
                   <p className="text-2xl font-bold text-neutral-900 dark:text-white tabular-nums">
                     {formatToman(pricing.finalPrice)}
                   </p>
-                  {pricing.campaign?.bannerText && <p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">{pricing.campaign.bannerText}</p>}
+                  {pricing.campaign?.bannerText && (
+                    <p
+                      style={campaignTheme?.noteStyle}
+                      className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
+                    >
+                      {pricing.campaign.bannerText}
+                    </p>
+                  )}
                 </div>
 
                 <button

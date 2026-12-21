@@ -28,7 +28,7 @@ interface AdminSectionsTabProps {
   settings: SiteSettings;
   products: Product[];
   busy: boolean;
-  onSaveSettings: (nextCms: SiteSettings, message: string) => Promise<void>;
+  onSaveSettings: (nextCms: SiteSettings, message: string) => Promise<boolean | void>;
 }
 
 const THEME_OPTIONS: { id: CustomSectionTheme; label: string; swatch: string }[] = [
@@ -42,6 +42,29 @@ const THEME_OPTIONS: { id: CustomSectionTheme; label: string; swatch: string }[]
 
 const QUICK_TEMPLATES: Omit<CustomSection, 'id' | 'order'>[] = [
   {
+    title: 'طرح فروش شگفت‌انگیز شب یلدا',
+    subtitle: 'بیشترین تخفیف‌های بلندترین شب سال روی ۱۰ کالای منتخب با ضمانت اصالت و ارسال فوری.',
+    badge: 'شگفت‌انگیز شب یلدا',
+    theme: 'crimson',
+    layout: 'grid',
+    filterMode: 'label',
+    labelKeyword: 'شب یلدا',
+    ctaText: 'مشاهده همه کالاهای یلدا',
+    countdownEnd: '2026-12-23T23:59:59',
+    active: true,
+  },
+  {
+    title: 'طرح شگفت‌انگیز منطقه آزاد',
+    subtitle: 'کالاهای اصل و برندهای جهانی با قیمت رقابتی و عرضه مستقیم از فروشندگان برگزیده مناطق آزاد.',
+    badge: 'شگفت‌انگیز منطقه آزاد',
+    theme: 'sapphire',
+    layout: 'banner_grid',
+    filterMode: 'label',
+    labelKeyword: 'منطقه آزاد',
+    ctaText: 'مشاهده فروشگاه‌های منطقه آزاد',
+    active: true,
+  },
+  {
     title: 'فروش ویژه عید و سال نو',
     subtitle: 'تخفیف‌های استثنایی نوروزی روی محبوب‌ترین کالاهای فروشگاه‌های تاییدشده همراه با ارسال سریع.',
     badge: 'جشنواره عید',
@@ -50,16 +73,6 @@ const QUICK_TEMPLATES: Omit<CustomSection, 'id' | 'order'>[] = [
     filterMode: 'discount',
     minDiscount: 5,
     ctaText: 'مشاهده همه تخفیف‌ها',
-    active: true,
-  },
-  {
-    title: 'محصولات منطقه آزاد',
-    subtitle: 'کالاهای اصل و برندهای جهانی با قیمت رقابتی و عرضه مستقیم از فروشندگان برگزیده مناطق آزاد.',
-    badge: 'منطقه آزاد',
-    theme: 'sapphire',
-    layout: 'banner_grid',
-    filterMode: 'featured',
-    ctaText: 'مشاهده فروشگاه‌ها',
     active: true,
   },
   {
@@ -154,7 +167,7 @@ export function AdminSectionsTab({
       badge: (draft.badge || '').trim().slice(0, 40),
       ctaText: (draft.ctaText || '').trim().slice(0, 50),
       bannerUrl: (draft.bannerUrl || '').trim().slice(0, 140000),
-      productIds: (draft.productIds || []).slice(0, 8),
+      productIds: (draft.productIds || []).slice(0, 10),
       minDiscount: Math.min(99, Math.max(0, Number(draft.minDiscount) || 0)),
     };
 
@@ -176,7 +189,7 @@ export function AdminSectionsTab({
       if (current.includes(pid)) {
         return { ...prev, productIds: current.filter((id) => id !== pid) };
       }
-      if (current.length >= 8) return prev;
+      if (current.length >= 10) return prev;
       return { ...prev, productIds: [...current, pid] };
     });
   };
@@ -452,7 +465,7 @@ export function AdminSectionsTab({
           <div className="space-y-2 border border-neutral-200 dark:border-neutral-800 rounded-xl p-4 bg-neutral-50/70 dark:bg-neutral-900/40">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold">
-                انتخاب دستی محصولات ({formatNumberFa((draft.productIds || []).length)} از ۸)
+                انتخاب دستی محصولات ({formatNumberFa((draft.productIds || []).length)} از ۱۰)
               </span>
               <div className="relative w-56">
                 <Search className="w-3.5 h-3.5 text-neutral-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />

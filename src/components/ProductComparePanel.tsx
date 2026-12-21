@@ -2,6 +2,7 @@ import { Check, GitCompareArrows, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Product, PromotionCampaign } from '../types';
 import { getProductPricing } from '../lib/promotions';
+import { resolveCampaignTheme } from '../lib/campaignThemes';
 import { formatToman, formatNumberFa } from '../lib/format';
 import { SafeImage } from './SafeImage';
 
@@ -16,7 +17,7 @@ interface ProductComparePanelProps {
 export function ProductComparePanel({ products, campaigns = [], onRemove, onClear, onClose }: ProductComparePanelProps) {
   if (!products.length) return null;
   const rows: { label: string; value: (product: Product) => ReactNode }[] = [
-    { label: 'قیمت نهایی', value: (product) => { const pricing = getProductPricing(product, campaigns); return <div className="space-y-0.5">{pricing.finalPrice < pricing.originalPrice && <span className="block text-[10px] text-neutral-400 line-through">{formatToman(pricing.originalPrice)}</span>}<strong>{formatToman(pricing.finalPrice)}</strong>{pricing.campaign?.bannerText && <span className="block text-[10px] text-emerald-700 dark:text-emerald-400">{pricing.campaign.bannerText}</span>}</div>; } },
+    { label: 'قیمت نهایی', value: (product) => { const pricing = getProductPricing(product, campaigns); const campaignTheme = pricing.campaign ? resolveCampaignTheme(pricing.campaign) : null; return <div className="space-y-0.5">{pricing.finalPrice < pricing.originalPrice && <span className="block text-[10px] text-neutral-400 line-through">{formatToman(pricing.originalPrice)}</span>}<strong>{formatToman(pricing.finalPrice)}</strong>{pricing.campaign?.bannerText && <span style={campaignTheme?.noteStyle} className="block text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">{pricing.campaign.bannerText}</span>}</div>; } },
     { label: 'فروشگاه', value: (product) => product.storeName || '—' },
     { label: 'دسته‌بندی', value: (product) => product.category || '—' },
     { label: 'برند', value: (product) => product.brand || '—' },

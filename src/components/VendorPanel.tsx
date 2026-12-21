@@ -48,6 +48,7 @@ import {
 } from '../lib/format';
 import { SITE_IMAGES } from '../data/showcase';
 import type {
+  AdminMember,
   IntegrationConfig,
   Order,
   Product,
@@ -68,6 +69,7 @@ interface VendorPanelProps {
   products: Product[];
   orders: Order[];
   ownerUid: string;
+  adminMember?: AdminMember | null;
   siteSettings?: SiteSettings;
   integrationConfig?: IntegrationConfig;
   onDataChange: () => void;
@@ -80,11 +82,26 @@ export function VendorPanel({
   products,
   orders,
   ownerUid,
+  adminMember,
   siteSettings,
   integrationConfig,
   onDataChange,
 }: VendorPanelProps) {
   const [tab, setTab] = useState<VendorTab>('overview');
+  const limits = {
+    maxProducts: adminMember?.maxProducts ?? 50,
+    maxDiscountPercent: adminMember?.maxDiscountPercent ?? 50,
+    maxStockPerProduct: adminMember?.maxStockPerProduct ?? 1000,
+    maxImagesPerProduct: adminMember?.maxImagesPerProduct ?? 4,
+    maxDailyAiRequests: adminMember?.maxDailyAiRequests ?? 20,
+    canManageProducts: adminMember?.canManageProducts !== false,
+    canManageOrders: adminMember?.canManageOrders !== false,
+    canUseAi: adminMember?.canUseAi !== false,
+    canEditPrices: adminMember?.canEditPrices !== false,
+    canDeleteProducts: adminMember?.canDeleteProducts !== false,
+    canPublishDirectly: adminMember?.canPublishDirectly !== false,
+    canViewCustomerPhone: adminMember?.canViewCustomerPhone !== false,
+  };
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showProductForm, setShowProductForm] = useState(false);
 
@@ -160,8 +177,8 @@ export function VendorPanel({
     if (!normalizedOrderSearch) return true;
     return (o.trackingCode || '').toLocaleLowerCase().includes(normalizedOrderSearch) ||
       (o.customerName || '').toLocaleLowerCase().includes(normalizedOrderSearch) ||
-      (o.customerPhone || '').toLocaleLowerCase().includes(normalizedOrderSearch);
-  }), [vendorOrders, orderStatusFilter, normalizedOrderSearch]);
+      (limits.canViewCustomerPhone && (o.customerPhone || '').toLocaleLowerCase().includes(normalizedOrderSearch));
+  }), [vendorOrders, orderStatusFilter, normalizedOrderSearch, limits.canViewCustomerPhone]);
   const pendingVendorOrders = useMemo(
     () => vendorOrders.reduce((count, order) => count + (order.status === 'pending' || order.status === 'processing' ? 1 : 0), 0),
     [vendorOrders]
@@ -194,6 +211,14 @@ export function VendorPanel({
 
 
   const openNewProduct = () => {
+    if (!limits.canManageProducts) {
+      setMsg('دسترسی افزودن و مدیریت محصول توسط مدیر اصلی محدود شده است.');
+      return;
+    }
+    if (vendorProducts.length >= limits.maxProducts) {
+      setMsg(`به سقف مجاز تعداد محصولات فروشگاه (${formatNumberFa(limits.maxProducts)} کالا) رسیده‌اید.`);
+      return;
+    }
     setEditingProduct(null);
     setTitle('');
     setCategory(store.category);
@@ -212,7 +237,7 @@ export function VendorPanel({
     setSeoTitle('');
     setSeoDescription('');
     setSeoKeywords('');
-    setStatus('published');
+    setStatus(limits.canPublishDirectly ? 'published' : 'draft');
     setShowProductForm(true);
     setMsg('');
   };
@@ -241,7 +266,7 @@ export function VendorPanel({
     setMsg('');
   };
 
-  const aiGlobalEnabled = siteSettings?.aiEnabled !== false;
+  const aiGlobalEnabled = siteSettings?.aiEnabled !== false && limits.canUseAi;
   const aiCopyEnabled = aiGlobalEnabled && siteSettings?.aiModesCopyEnabled !== false;
   const aiSeoEnabled = aiGlobalEnabled && siteSettings?.aiModesSeoEnabled !== false;
 
@@ -267,7 +292,10 @@ export function VendorPanel({
       systemPrompt: systemPrompt || undefined,
       fallbackToGemini: integrationConfig?.aiFallbackToGemini !== false,
       maxPromptLength: siteSettings?.aiMaxPromptLength ?? integrationConfig?.aiMaxPromptLength ?? 600,
-      dailyLimit: siteSettings?.aiDailyLimit ?? integrationConfig?.aiDailyLimitPerUser ?? 30,
+      dailyLimit: Math.min(
+        siteSettings?.aiDailyLimit ?? integrationConfig?.aiDailyLimitPerUser ?? 30,
+        limits.maxDailyAiRequests
+      ),
       cooldownSec: integrationConfig?.aiRequestCooldownSec ?? 3,
     };
   };
@@ -379,6 +407,14 @@ export function VendorPanel({
       setMsg('فروشگاه معتبر یافت نشد. صفحه را بروزرسانی کنید.');
       return;
     }
+    if (!limits.canManageProducts) {
+      setMsg('دسترسی ثبت یا ویرایش محصول توسط مدیر اصلی محدود شده است.');
+      return;
+    }
+    if (!editingProduct && vendorProducts.length >= limits.maxProducts) {
+      setMsg(`به سقف مجاز تعداد محصولات فروشگاه (${formatNumberFa(limits.maxProducts)} کالا) رسیده‌اید.`);
+      return;
+    }
     if (title.trim().length < 2) {
       setMsg('نام محصول باید حداقل ۲ کاراکتر باشد.');
       return;
@@ -387,11 +423,37 @@ export function VendorPanel({
       setMsg('تصویر محصول معتبر نیست.');
       return;
     }
+    const numPrice =
+      editingProduct && !limits.canEditPrices
+        ? editingProduct.price
+        : Math.max(0, Number(price) || 0);
+    const numCompare =
+      editingProduct && !limits.canEditPrices
+        ? editingProduct.compareAtPrice
+        : compareAtPrice
+        ? Math.max(0, Number(compareAtPrice) || 0)
+        : undefined;
+    if (numCompare && numCompare > numPrice && numPrice > 0) {
+      const discountPct = Math.round(((numCompare - numPrice) / numCompare) * 100);
+      if (discountPct > limits.maxDiscountPercent) {
+        setMsg(
+          `درصد تخفیف (${formatNumberFa(discountPct)}٪) بیشتر از سقف مجاز فروشگاه شما (${formatNumberFa(limits.maxDiscountPercent)}٪) است.`
+        );
+        return;
+      }
+    }
+    const rawStock = Math.max(0, Math.floor(Number(stock) || 0));
+    if (rawStock > limits.maxStockPerProduct) {
+      setMsg(
+        `موجودی واردشده از سقف مجاز هر کالا (${formatNumberFa(limits.maxStockPerProduct)} عدد) بیشتر است.`
+      );
+      return;
+    }
+    const numStock = rawStock;
+    const effectiveStatus: 'published' | 'draft' = limits.canPublishDirectly ? status : 'draft';
+    const maxGallery = Math.max(0, limits.maxImagesPerProduct - 1);
     setBusy(true);
     setMsg('');
-    const numPrice = Math.max(0, Number(price) || 0);
-    const numCompare = compareAtPrice ? Math.max(0, Number(compareAtPrice) || 0) : undefined;
-    const numStock = Math.max(0, Math.floor(Number(stock) || 0));
 
     try {
       if (editingProduct) {
@@ -403,7 +465,7 @@ export function VendorPanel({
           price: numPrice,
           stock: numStock,
           imageUrl: imageUrl.trim().slice(0, 200000),
-          galleryUrls: galleryUrls.slice(0, 4).map((u) => u.trim().slice(0, 130000)).filter(Boolean),
+          galleryUrls: galleryUrls.slice(0, maxGallery).map((u) => u.trim().slice(0, 130000)).filter(Boolean),
           colors: colors.slice(0, 12),
           sizes: sizes.slice(0, 12),
           specs: specs.slice(0, 20),
@@ -413,7 +475,7 @@ export function VendorPanel({
           seoTitle: seoTitle.trim().slice(0, 120),
           seoDescription: seoDescription.trim().slice(0, 320),
           seoKeywords: seoKeywords.trim().slice(0, 240),
-          status,
+          status: effectiveStatus,
           updatedAt: serverTimestamp(),
         };
         updatePayload.compareAtPrice =
@@ -434,7 +496,7 @@ export function VendorPanel({
           price: numPrice,
           stock: numStock,
           imageUrl: imageUrl.trim().slice(0, 200000),
-          galleryUrls: galleryUrls.slice(0, 4).map((u) => u.trim().slice(0, 130000)).filter(Boolean),
+          galleryUrls: galleryUrls.slice(0, maxGallery).map((u) => u.trim().slice(0, 130000)).filter(Boolean),
           colors: colors.slice(0, 12),
           sizes: sizes.slice(0, 12),
           specs: specs.slice(0, 20),
@@ -444,7 +506,7 @@ export function VendorPanel({
           seoTitle: seoTitle.trim().slice(0, 120),
           seoDescription: seoDescription.trim().slice(0, 320),
           seoKeywords: seoKeywords.trim().slice(0, 240),
-          status,
+          status: effectiveStatus,
           featured: false,
           rating: 5,
           createdAt: serverTimestamp(),
@@ -452,7 +514,11 @@ export function VendorPanel({
         };
         if (numCompare !== undefined && numCompare > 0) payload.compareAtPrice = numCompare;
         await setDoc(doc(collection(db, 'products'), id), payload);
-        setMsg('محصول جدید با موفقیت ثبت شد.');
+        setMsg(
+          limits.canPublishDirectly
+            ? 'محصول جدید با موفقیت ثبت شد.'
+            : 'محصول جدید به صورت پیش‌نویس ثبت شد و پس از تایید مدیر اصلی منتشر می‌شود.'
+        );
       }
       setShowProductForm(false);
       notifyLowStock(title.trim().slice(0, 200), numStock);
@@ -469,6 +535,10 @@ export function VendorPanel({
   };
 
   const deleteProduct = async (productId: string) => {
+    if (!limits.canDeleteProducts) {
+      setMsg('مجوز حذف محصول برای فروشگاه شما توسط مدیر اصلی غیرفعال شده است.');
+      return;
+    }
     setBusy(true);
     try {
       await deleteDoc(doc(db, 'products', productId));
@@ -490,7 +560,7 @@ export function VendorPanel({
   };
 
   const quickAdjustStock = async (p: Product, delta: number) => {
-    const nextStock = Math.max(0, p.stock + delta);
+    const nextStock = Math.min(limits.maxStockPerProduct, Math.max(0, p.stock + delta));
     if (nextStock === p.stock) return;
     setBusy(true);
     try {
@@ -514,6 +584,10 @@ export function VendorPanel({
 
   const toggleProductPublish = async (p: Product) => {
     const nextStatus = p.status === 'published' ? 'draft' : 'published';
+    if (nextStatus === 'published' && !limits.canPublishDirectly) {
+      setMsg('انتشار مستقیم محصول برای فروشگاه شما نیاز به تایید مدیر اصلی دارد.');
+      return;
+    }
     setBusy(true);
     try {
       await updateDoc(doc(db, 'products', p.id), {
@@ -536,6 +610,10 @@ export function VendorPanel({
   };
 
   const updateOrderStatus = async (orderId: string, newStatus: Order['status']) => {
+    if (!limits.canManageOrders) {
+      setMsg('دسترسی تغییر وضعیت سفارش توسط مدیر اصلی محدود شده است.');
+      return;
+    }
     setBusy(true);
     try {
       await updateDoc(doc(db, 'orders', orderId), {
@@ -693,6 +771,28 @@ export function VendorPanel({
               </button>
             </div>
 
+            <div className="glass-surface border border-white/70 dark:border-neutral-800/80 rounded-2xl p-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-neutral-600 dark:text-neutral-300">
+              <strong className="text-neutral-900 dark:text-white">سهمیه و محدودیت‌های فعال فروشگاه:</strong>
+              <span className="tabular-nums">
+                محصولات: {formatNumberFa(vendorProducts.length)} / {formatNumberFa(limits.maxProducts)}
+              </span>
+              <span className="tabular-nums">
+                سقف تخفیف: {formatNumberFa(limits.maxDiscountPercent)}٪
+              </span>
+              <span className="tabular-nums">
+                سقف موجودی هر کالا: {formatNumberFa(limits.maxStockPerProduct)}
+              </span>
+              <span className="tabular-nums">
+                سهمیه AI روزانه: {limits.canUseAi ? formatNumberFa(limits.maxDailyAiRequests) : 'غیرفعال'}
+              </span>
+              <span>
+                انتشار: {limits.canPublishDirectly ? 'مستقیم' : 'نیاز به تایید مدیر'}
+              </span>
+              {adminMember?.credentialNote && (
+                <span className="text-[#C81E3A] font-medium">یادداشت مدیر: {adminMember.credentialNote}</span>
+              )}
+            </div>
+
             <div className="glass-surface border border-white/70 dark:border-neutral-800/80 rounded-3xl p-6">
               <h3 className="text-sm font-bold text-neutral-900 dark:text-white mb-4">
                 ۶ محصول با کمترین موجودی
@@ -819,26 +919,29 @@ export function VendorPanel({
                     required
                     type="number"
                     min={0}
+                    disabled={Boolean(editingProduct && !limits.canEditPrices)}
                     value={price}
                     onChange={(e) => setPrice(e.target.value)}
                     placeholder="قیمت (تومان)"
-                    className="px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 tabular-nums"
+                    className="px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 tabular-nums disabled:opacity-60"
                   />
                   <input
                     type="number"
                     min={0}
+                    disabled={Boolean(editingProduct && !limits.canEditPrices)}
                     value={compareAtPrice}
                     onChange={(e) => setCompareAtPrice(e.target.value)}
-                    placeholder="قیمت قبل تخفیف (اختیاری)"
-                    className="px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 tabular-nums"
+                    placeholder={`قیمت قبل تخفیف (حداکثر ${formatNumberFa(limits.maxDiscountPercent)}٪ تخفیف)`}
+                    className="px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 tabular-nums disabled:opacity-60"
                   />
                   <input
                     required
                     type="number"
                     min={0}
+                    max={limits.maxStockPerProduct}
                     value={stock}
                     onChange={(e) => setStock(e.target.value)}
-                    placeholder="موجودی انبار"
+                    placeholder={`موجودی انبار (حداکثر ${formatNumberFa(limits.maxStockPerProduct)})`}
                     className="px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 tabular-nums"
                   />
                   <input
@@ -888,12 +991,13 @@ export function VendorPanel({
                     className="px-3.5 py-2 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900"
                   />
                   <select
-                    value={status}
+                    value={limits.canPublishDirectly ? status : 'draft'}
+                    disabled={!limits.canPublishDirectly}
                     onChange={(e) => setStatus(e.target.value as 'published' | 'draft')}
-                    className="px-3 py-2 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                    className="px-3 py-2 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 disabled:opacity-60"
                   >
                     <option value="published">منتشر شده</option>
-                    <option value="draft">پیش‌نویس</option>
+                    <option value="draft">پیش‌نویس {limits.canPublishDirectly ? '' : '(نیاز به تایید مدیر)'}</option>
                   </select>
                   <input
                     value={seoKeywords}
@@ -1018,9 +1122,11 @@ export function VendorPanel({
                             <Pencil className="w-4 h-4" />
                           </button>
                           <button
+                            disabled={!limits.canDeleteProducts}
                             onClick={() => void deleteProduct(p.id)}
-                            className="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 cursor-pointer"
+                            className="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                             aria-label="حذف"
+                            title={limits.canDeleteProducts ? 'حذف محصول' : 'مجوز حذف غیرفعال است'}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1109,7 +1215,7 @@ export function VendorPanel({
                           <span className="text-neutral-400">·</span>
                           <span className="font-semibold text-neutral-800 dark:text-neutral-200">{o.customerName}</span>
                           <span className="font-mono-tabular text-neutral-500" dir="ltr">
-                            {o.customerPhone}
+                            {limits.canViewCustomerPhone ? o.customerPhone : '09•• ••• ••' + o.customerPhone.slice(-2)}
                           </span>
                         </div>
                         <p className="text-[11px] text-neutral-500">

@@ -53,7 +53,7 @@ interface AdminCategoriesTabProps {
   cms: SiteSettings;
   products: Product[];
   onCmsChange: (next: SiteSettings) => void;
-  onSaveSettings: (overrideCms: SiteSettings) => Promise<void>;
+  onSaveSettings: (overrideCms: SiteSettings) => Promise<boolean>;
   onFeedback: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onRefresh: () => void;
 }
@@ -97,8 +97,8 @@ export function AdminCategoriesTab({
     onCmsChange(nextCms);
     setBusy(true);
     try {
-      await onSaveSettings(nextCms);
-      if (successMsg) onFeedback(successMsg, 'success');
+      const ok = await onSaveSettings(nextCms);
+      if (ok && successMsg) onFeedback(successMsg, 'success');
     } finally {
       setBusy(false);
     }
@@ -159,14 +159,16 @@ export function AdminCategoriesTab({
           categorySeo: nextSeo,
         };
         onCmsChange(nextCms);
-        await onSaveSettings(nextCms);
-        resetForm();
-        onFeedback(
-          affectedProducts.length > 0
-            ? `دسته‌بندی «${cleanName}» ویرایش و ${formatNumberFa(affectedProducts.length)} محصول مرتبط بروزرسانی شدند.`
-            : `دسته‌بندی «${cleanName}» با موفقیت ویرایش شد.`,
-          'success'
-        );
+        const ok = await onSaveSettings(nextCms);
+        if (ok) {
+          resetForm();
+          onFeedback(
+            affectedProducts.length > 0
+              ? `دسته‌بندی «${cleanName}» ویرایش و ${formatNumberFa(affectedProducts.length)} محصول مرتبط بروزرسانی شدند.`
+              : `دسته‌بندی «${cleanName}» با موفقیت ویرایش شد.`,
+            'success'
+          );
+        }
         if (affectedProducts.length > 0) onRefresh();
       } catch {
         onFeedback('ویرایش دسته‌بندی یا محصولات مرتبط ناموفق بود.', 'error');

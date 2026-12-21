@@ -1,6 +1,21 @@
 export type UserRole = 'customer' | 'vendor_admin' | 'super_admin';
 
-export interface AdminMember {
+export interface VendorLimits {
+  maxProducts?: number;
+  maxFeaturedProducts?: number;
+  maxDiscountPercent?: number;
+  maxStockPerProduct?: number;
+  maxDailyAiRequests?: number;
+  maxImagesPerProduct?: number;
+  canEditPrices?: boolean;
+  canDeleteProducts?: boolean;
+  canPublishDirectly?: boolean;
+  canViewCustomerPhone?: boolean;
+  customCommissionRate?: number;
+  credentialNote?: string;
+}
+
+export interface AdminMember extends VendorLimits {
   uid: string;
   email: string;
   name: string;
@@ -17,7 +32,7 @@ export interface AdminMember {
   updatedAt?: unknown;
 }
 
-export interface VendorInvite {
+export interface VendorInvite extends VendorLimits {
   id: string;
   email: string;
   username?: string;
@@ -122,6 +137,15 @@ export interface Product {
 }
 
 
+export type CampaignTheme =
+  | 'obsidian'
+  | 'crimson'
+  | 'emerald'
+  | 'sapphire'
+  | 'amber'
+  | 'glass'
+  | 'custom';
+
 export interface PromotionCampaign {
   id: string;
   name: string;
@@ -139,6 +163,9 @@ export interface PromotionCampaign {
   startsAt?: string;
   endsAt?: string;
   bannerText?: string;
+  theme?: CampaignTheme;
+  accentColor?: string;
+  secondaryColor?: string;
   active: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -199,6 +226,10 @@ export interface VendorApplication {
   description: string;
   status: 'pending' | 'approved' | 'rejected';
   reviewNote?: string;
+  managerMessage?: string;
+  assignedUsername?: string;
+  assignedPassword?: string;
+  assignedStoreId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

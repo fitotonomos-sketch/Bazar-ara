@@ -94,6 +94,8 @@ import { PortalAuthGate } from './components/PortalAuthGate';
 import { FloatingAiWidget } from './components/FloatingAiWidget';
 import { CustomSectionsRenderer } from './components/CustomSectionsRenderer';
 import { BackendAdminRecoveryGate } from './components/BackendAdminRecoveryGate';
+import { resolveCampaignTheme } from './lib/campaignThemes';
+import type { CSSProperties } from 'react';
 
 const ROUTE_TO_VIEW: Record<string, AppView> = {
   '/': 'home',
@@ -554,6 +556,18 @@ export function AppContent() {
             canManageOrders: activeInvite.canManageOrders !== false,
             canUseAi: activeInvite.canUseAi !== false,
             canManageBranding: false,
+            ...(activeInvite.maxProducts !== undefined ? { maxProducts: activeInvite.maxProducts } : {}),
+            ...(activeInvite.maxFeaturedProducts !== undefined ? { maxFeaturedProducts: activeInvite.maxFeaturedProducts } : {}),
+            ...(activeInvite.maxDiscountPercent !== undefined ? { maxDiscountPercent: activeInvite.maxDiscountPercent } : {}),
+            ...(activeInvite.maxStockPerProduct !== undefined ? { maxStockPerProduct: activeInvite.maxStockPerProduct } : {}),
+            ...(activeInvite.maxDailyAiRequests !== undefined ? { maxDailyAiRequests: activeInvite.maxDailyAiRequests } : {}),
+            ...(activeInvite.maxImagesPerProduct !== undefined ? { maxImagesPerProduct: activeInvite.maxImagesPerProduct } : {}),
+            ...(activeInvite.canEditPrices !== undefined ? { canEditPrices: activeInvite.canEditPrices } : {}),
+            ...(activeInvite.canDeleteProducts !== undefined ? { canDeleteProducts: activeInvite.canDeleteProducts } : {}),
+            ...(activeInvite.canPublishDirectly !== undefined ? { canPublishDirectly: activeInvite.canPublishDirectly } : {}),
+            ...(activeInvite.canViewCustomerPhone !== undefined ? { canViewCustomerPhone: activeInvite.canViewCustomerPhone } : {}),
+            ...(activeInvite.customCommissionRate !== undefined ? { customCommissionRate: activeInvite.customCommissionRate } : {}),
+            ...(activeInvite.credentialNote ? { credentialNote: activeInvite.credentialNote } : {}),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
@@ -1238,6 +1252,7 @@ export function AppContent() {
             <CustomSectionsRenderer
               sections={siteSettings.customSections}
               products={products}
+              campaigns={siteSettings.campaigns || []}
               onSelectProduct={(p) => setSelectedProduct(p)}
               onAddToCart={(p) => addToCart(p)}
               onFilterCategory={(cat) => {
@@ -1395,6 +1410,9 @@ export function AppContent() {
                 {visibleProducts.map((product, idx) => {
                   const pricing = getProductPricing(product, siteSettings.campaigns || []);
                   const discount = pricing.discountPercent;
+                  const campaignTheme = pricing.campaign
+                    ? resolveCampaignTheme(pricing.campaign)
+                    : null;
                   const isCompared = compareProducts.some((item) => item.id === product.id);
                   const effAvail = getEffectiveAvailability(product);
                   const availMeta = AVAILABILITY_LABELS[effAvail];
@@ -1403,23 +1421,31 @@ export function AppContent() {
                     (product.colors && product.colors.length > 0) ||
                       (product.sizes && product.sizes.length > 0)
                   );
+                  const cardStyle: CSSProperties = {
+                    ...(campaignTheme?.cardBorderStyle || {}),
+                    ['--stagger-delay' as string]: `${Math.min(idx % 9, 8) * 45}ms`,
+                  };
                   return (
                     <article
                       key={product.id}
-                      className="group glass-surface card-interactive border border-white/60 dark:border-neutral-800/80 rounded-3xl overflow-hidden flex flex-col"
+                      style={cardStyle}
+                      className="group glass-surface card-interactive product-card-enter border border-white/60 dark:border-neutral-800/80 rounded-3xl overflow-hidden flex flex-col"
                     >
                       <button
                         onClick={() => setSelectedProduct(product)}
-                        className="aspect-[4/3] w-full bg-[#F4F4F6] dark:bg-neutral-900 overflow-hidden cursor-pointer text-right relative"
+                        className="aspect-[4/3] w-full bg-[#F4F4F6] dark:bg-neutral-900 overflow-hidden cursor-pointer text-right relative hover-sheen"
                       >
                         <SafeImage
                           src={product.imageUrl}
                           alt={product.title}
                           priority={idx < 3}
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+                          className="w-full h-full object-cover card-image-zoom"
                         />
                         {discount > 0 && (
-                          <span className="absolute right-3 top-3 rounded-lg bg-[#C81E3A] px-2 py-0.5 text-[11px] font-bold text-white shadow tabular-nums">
+                          <span
+                            style={campaignTheme?.badgeStyle}
+                            className="absolute right-3 top-3 rounded-lg bg-[#C81E3A] px-2 py-0.5 text-[11px] font-bold text-white shadow tabular-nums transition-transform duration-200 group-hover:scale-105"
+                          >
                             {formatNumberFa(discount)}٪-
                           </span>
                         )}
@@ -1521,7 +1547,10 @@ export function AppContent() {
                                   <span className="line-through text-neutral-400 tabular-nums">
                                     {formatToman(pricing.originalPrice)}
                                   </span>
-                                  <span className="text-[#C81E3A] font-bold tabular-nums">
+                                  <span
+                                    style={campaignTheme?.noteStyle}
+                                    className="text-[#C81E3A] font-bold tabular-nums"
+                                  >
                                     {formatNumberFa(discount)}٪ تخفیف
                                   </span>
                                 </div>
@@ -1529,7 +1558,14 @@ export function AppContent() {
                               <p className="text-base font-bold text-neutral-900 dark:text-white tabular-nums">
                                 {formatToman(pricing.finalPrice)}
                               </p>
-                              {pricing.campaign?.bannerText && <p className="mt-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">{pricing.campaign.bannerText}</p>}
+                              {pricing.campaign?.bannerText && (
+                                <p
+                                  style={campaignTheme?.noteStyle}
+                                  className="mt-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400"
+                                >
+                                  {pricing.campaign.bannerText}
+                                </p>
+                              )}
                             </div>
                           </div>
 
@@ -1702,18 +1738,22 @@ export function AppContent() {
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {stores.map((s) => {
+              {stores.map((s, idx) => {
                 const count = products.filter((p) => p.storeId === s.id).length;
+                const storeCardStyle: CSSProperties = {
+                  ['--stagger-delay' as string]: `${Math.min(idx, 8) * 50}ms`,
+                };
                 return (
                   <div
                     key={s.id}
-                    className="group glass-surface card-interactive border border-white/70 dark:border-neutral-800/80 rounded-3xl overflow-hidden flex flex-col"
+                    style={storeCardStyle}
+                    className="group glass-surface card-interactive product-card-enter border border-white/70 dark:border-neutral-800/80 rounded-3xl overflow-hidden flex flex-col"
                   >
-                    <div className="aspect-[16/9] w-full bg-neutral-100 dark:bg-neutral-900 overflow-hidden">
+                    <div className="aspect-[16/9] w-full bg-neutral-100 dark:bg-neutral-900 overflow-hidden hover-sheen">
                       <SafeImage
                         src={s.bannerUrl || s.logoUrl}
                         alt={s.name}
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+                        className="w-full h-full object-cover card-image-zoom"
                       />
                     </div>
                     <div className="p-5 flex-1 flex flex-col space-y-3">
@@ -1763,6 +1803,7 @@ export function AppContent() {
               onRequireLogin={() => void handleLogin()}
               siteSettings={siteSettings}
               integrationConfig={integrationConfig}
+              onOpenVendorPanel={() => setView('vendor')}
             />
           ) : (
             <div className="max-w-2xl mx-auto px-6 py-16 text-center space-y-3">
@@ -1816,6 +1857,7 @@ export function AppContent() {
                 products={panelProducts}
                 orders={orders}
                 ownerUid={user.uid}
+                adminMember={adminMember}
                 siteSettings={siteSettings}
                 integrationConfig={integrationConfig}
                 onDataChange={refreshAll}

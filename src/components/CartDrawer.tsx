@@ -212,24 +212,7 @@ export function CartDrawer({
       await fs.setDoc(fs.doc(fs.collection(fb.db, 'orders'), orderId), orderDoc);
 
       if (usedCampaignIds.length > 0 && campaignDiscount > 0) {
-        try {
-          const settingsRef = fs.doc(fb.db, 'siteSettings', 'global');
-          await fs.runTransaction(fb.db, async (transaction) => {
-            const settingsSnapshot = await transaction.get(settingsRef);
-            if (!settingsSnapshot.exists()) return;
-            const current = settingsSnapshot.data() as SiteSettings;
-            const used = new Set(usedCampaignIds);
-            const nextCampaigns = (current.campaigns || []).map((campaign) =>
-              used.has(campaign.id)
-                ? { ...campaign, usedCount: Math.max(0, Number(campaign.usedCount) || 0) + 1, updatedAt: new Date().toISOString() }
-                : campaign
-            );
-            transaction.update(settingsRef, { campaigns: nextCampaigns });
-          });
-          onCampaignUsed?.(usedCampaignIds);
-        } catch {
-          // The order is already saved; campaign usage can be reconciled from order records.
-        }
+        onCampaignUsed?.(usedCampaignIds);
       }
 
       const finalOrder = {
