@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
+  Heart,
   ListChecks,
   Palette,
   Ruler,
@@ -15,6 +16,7 @@ import {
 import type { Product, PromotionCampaign } from '../types';
 import { getProductPricing } from '../lib/promotions';
 import { resolveCampaignTheme } from '../lib/campaignThemes';
+import { findRelatedStoreOffers } from '../lib/marketplacePrefs';
 import {
   AVAILABILITY_LABELS,
   formatNumberFa,
@@ -27,11 +29,24 @@ import { SafeImage } from './SafeImage';
 interface ProductDetailModalProps {
   product: Product | null;
   campaigns: PromotionCampaign[];
+  allProducts?: Product[];
+  isWishlisted?: boolean;
+  onToggleWishlist?: (productId: string) => void;
+  onSelectProduct?: (product: Product) => void;
   onClose: () => void;
   onAddToCart: (product: Product, options?: { selectedColor?: string; selectedSize?: string }) => void;
 }
 
-export function ProductDetailModal({ product, campaigns, onClose, onAddToCart }: ProductDetailModalProps) {
+export function ProductDetailModal({
+  product,
+  campaigns,
+  allProducts = [],
+  isWishlisted = false,
+  onToggleWishlist,
+  onSelectProduct,
+  onClose,
+  onAddToCart,
+}: ProductDetailModalProps) {
   const [copied, setCopied] = useState(false);
   const [activeImage, setActiveImage] = useState('');
   const [selectedColor, setSelectedColor] = useState('');
@@ -99,17 +114,34 @@ export function ProductDetailModal({ product, campaigns, onClose, onAddToCart }:
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleWishlist && (
+              <button
+                type="button"
+                onClick={() => onToggleWishlist(product.id)}
+                aria-pressed={isWishlisted}
+                aria-label={isWishlisted ? 'حذف از علاقه‌مندی‌ها' : 'افزودن به علاقه‌مندی‌ها'}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-medium cursor-pointer transition-colors ${
+                  isWishlisted
+                    ? 'border-[#C81E3A] bg-rose-50 text-[#C81E3A] dark:bg-rose-950/35'
+                    : 'border-neutral-300/80 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 hover:border-[#C81E3A]'
+                }`}
+              >
+                <Heart className={`w-3.5 h-3.5 ${isWishlisted ? 'fill-[#C81E3A]' : ''}`} />
+                <span className="hidden sm:inline">{isWishlisted ? 'ذخیره‌شده' : 'علاقه‌مندی'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void handleCopyLink()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-300/80 dark:border-neutral-700 text-[11px] font-medium text-neutral-600 dark:text-neutral-300 hover:border-[#C81E3A] cursor-pointer"
+              className="inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-300/80 dark:border-neutral-700 text-[11px] font-medium text-neutral-600 dark:text-neutral-300 hover:border-[#C81E3A] cursor-pointer"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               {copied ? 'کپی شد' : 'کپی لینک'}
             </button>
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-xl text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
               aria-label="بستن جزئیات محصول"
             >
               <X className="w-5 h-5" />
@@ -359,6 +391,59 @@ export function ProductDetailModal({ product, campaigns, onClose, onAddToCart }:
               </div>
             </div>
           )}
+
+          {/* Alternative real store offers from the catalog */}
+          {(() => {
+            const offers = findRelatedStoreOffers(product, allProducts, campaigns, 4);
+            if (offers.length === 0 || !onSelectProduct) return null;
+            return (
+              <div className="border-t border-neutral-200/80 dark:border-neutral-800 pt-6 space-y-3">
+                <div className="flex items-center gap-2">
+                  <StoreIcon className="w-4 h-4 text-[#C81E3A]" />
+                  <h3 className="text-base font-bold text-neutral-900 dark:text-white">
+                    سایر پیشنهادهای فروشگاه‌ها
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {offers.map((offer) => (
+                    <button
+                      key={offer.product.id}
+                      type="button"
+                      onClick={() => onSelectProduct(offer.product)}
+                      className="flex items-center gap-3 p-3 rounded-2xl border border-neutral-200/80 dark:border-neutral-800 bg-white/75 dark:bg-neutral-900/60 hover:border-[#C81E3A]/60 text-right transition-colors cursor-pointer"
+                    >
+                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-neutral-100 dark:bg-neutral-800 shrink-0">
+                        <SafeImage
+                          src={offer.product.imageUrl}
+                          alt={offer.product.title}
+                          width={56}
+                          height={56}
+                          sizes="56px"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-neutral-900 dark:text-white truncate">
+                          {offer.product.title}
+                        </p>
+                        <p className="text-[11px] text-neutral-500 mt-0.5 flex items-center gap-1.5">
+                          <span className="truncate">{offer.product.storeName}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-0.5 tabular-nums shrink-0">
+                            <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
+                            {offer.product.rating.toFixed(1)}
+                          </span>
+                        </p>
+                        <p className="text-xs font-bold text-[#C81E3A] tabular-nums mt-1">
+                          {formatToman(offer.finalPrice)}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

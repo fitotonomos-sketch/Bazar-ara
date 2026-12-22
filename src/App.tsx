@@ -6,12 +6,14 @@ import {
   ExternalLink,
   Eye,
   GitCompareArrows,
+  Heart,
+  LayoutGrid,
+  List,
   LogIn,
   LogOut,
   Menu,
   Moon,
   RotateCcw,
-  Search,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
@@ -93,6 +95,18 @@ import { resolveCampaignTheme } from './lib/campaignThemes';
 import { searchProducts } from './lib/search';
 import { retryWithBackoff, withTimeout } from './lib/resilience';
 import { registerPublicWebMcp } from './lib/webmcp';
+import { InstantSearchBox } from './components/InstantSearchBox';
+import { RecentlyViewedStrip } from './components/RecentlyViewedStrip';
+import {
+  CATALOG_VIEW_STORAGE_KEY,
+  extractUniqueBrands,
+  loadIdList,
+  pushRecentId,
+  RECENT_STORAGE_KEY,
+  saveIdList,
+  toggleIdInList,
+  WISHLIST_STORAGE_KEY,
+} from './lib/marketplacePrefs';
 import type { CSSProperties } from 'react';
 
 const ROUTE_TO_VIEW: Record<string, AppView> = {
@@ -153,6 +167,9 @@ const AiAssistantPanel = lazyWithRetry(() =>
 const VendorSignupView = lazyWithRetry(() =>
   import('./components/VendorSignupView').then((m) => ({ default: m.VendorSignupView }))
 );
+const WishlistDrawer = lazyWithRetry(() =>
+  import('./components/WishlistDrawer').then((m) => ({ default: m.WishlistDrawer }))
+);
 const CustomerOrdersView = lazyWithRetry(() =>
   import('./components/CustomerOrdersView').then((m) => ({ default: m.CustomerOrdersView }))
 );
@@ -200,6 +217,19 @@ export function AppContent() {
   const [minPriceFilter, setMinPriceFilter] = useState('');
   const [maxPriceFilter, setMaxPriceFilter] = useState('');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [onlyDiscounted, setOnlyDiscounted] = useState(false);
+  const [selectedBrand, setSelectedBrand] = useState<string>('all');
+  const [catalogLayout, setCatalogLayout] = useState<'grid' | 'list'>(() => {
+    if (typeof window === 'undefined') return 'grid';
+    try {
+      return window.localStorage.getItem(CATALOG_VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => loadIdList(WISHLIST_STORAGE_KEY, 80));
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [recentIds, setRecentIds] = useState<string[]>(() => loadIdList(RECENT_STORAGE_KEY, 10));
   const [selectedStoreId, setSelectedStoreId] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'featured' | 'discount' | 'newest' | 'price_asc' | 'price_desc'>('featured');
   const [visibleCount, setVisibleCount] = useState(12);
@@ -410,10 +440,59 @@ export function AppContent() {
     }));
   }, [products, stores, siteSettings]);
 
+  // Track recently viewed products when product modal opens
+  useEffect(() => {
+    if (!selectedProduct) return;
+    setRecentIds((prev) => {
+      const next = pushRecentId(prev, selectedProduct.id, 10);
+      saveIdList(RECENT_STORAGE_KEY, next);
+      return next;
+    });
+  }, [selectedProduct]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CATALOG_VIEW_STORAGE_KEY, catalogLayout);
+    } catch {
+      // ignore storage errors
+    }
+  }, [catalogLayout]);
+
+  const toggleWishlist = useCallback((productId: string) => {
+    setWishlistIds((prev) => {
+      const wasSaved = prev.includes(productId);
+      const next = toggleIdInList(prev, productId, 80);
+      saveIdList(WISHLIST_STORAGE_KEY, next);
+      setToastMessage(wasSaved ? 'از لیست علاقه‌مندی‌ها حذف شد.' : 'به لیست علاقه‌مندی‌ها اضافه شد.');
+      return next;
+    });
+  }, []);
+
+  const clearWishlist = useCallback(() => {
+    setWishlistIds([]);
+    saveIdList(WISHLIST_STORAGE_KEY, []);
+    setToastMessage('لیست علاقه‌مندی‌ها پاک شد.');
+  }, []);
+
+  const clearRecentHistory = useCallback(() => {
+    setRecentIds([]);
+    saveIdList(RECENT_STORAGE_KEY, []);
+  }, []);
+
   // Reset catalog pagination when filters change
   useEffect(() => {
     setVisibleCount(12);
-  }, [selectedCategory, selectedStoreId, searchQuery, sortBy, minPriceFilter, maxPriceFilter, onlyAvailable]);
+  }, [
+    selectedCategory,
+    selectedStoreId,
+    selectedBrand,
+    searchQuery,
+    sortBy,
+    minPriceFilter,
+    maxPriceFilter,
+    onlyAvailable,
+    onlyDiscounted,
+  ]);
 
   // Public storefront loader (supports backend-first and Iran-friendly fallback)
   const loadPublicData = useCallback(async () => {
@@ -951,16 +1030,32 @@ export function AppContent() {
     setCart((prev) => prev.filter((i) => getCartItemKey(i) !== cartKey));
   };
 
+  const availableBrands = useMemo(() => extractUniqueBrands(products), [products]);
+
+  const wishlistProducts = useMemo(() => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return wishlistIds.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
+  }, [products, wishlistIds]);
+
+  const recentProducts = useMemo(() => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return recentIds.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
+  }, [products, recentIds]);
+
   const filteredProducts = useMemo(() => {
     const q = deferredSearchQuery.trim();
     const minPrice = minPriceFilter.trim() ? Number(minPriceFilter) : null;
     const maxPrice = maxPriceFilter.trim() ? Number(maxPriceFilter) : null;
+    const campaigns = siteSettings.campaigns || [];
     const baseFiltered = products.filter((p) => {
       if (selectedCategory !== 'همه' && p.category !== selectedCategory) return false;
       if (selectedStoreId !== 'all' && p.storeId !== selectedStoreId) return false;
+      if (selectedBrand !== 'all' && (p.brand || '').trim() !== selectedBrand) return false;
       if (onlyAvailable && !isProductOrderable(p)) return false;
-      if (minPrice !== null && Number.isFinite(minPrice) && p.price < minPrice) return false;
-      if (maxPrice !== null && Number.isFinite(maxPrice) && p.price > maxPrice) return false;
+      if (onlyDiscounted && getProductPricing(p, campaigns).discountPercent <= 0) return false;
+      const effPrice = getProductPricing(p, campaigns).finalPrice;
+      if (minPrice !== null && Number.isFinite(minPrice) && effPrice < minPrice) return false;
+      if (maxPrice !== null && Number.isFinite(maxPrice) && effPrice > maxPrice) return false;
       return true;
     });
     const matches = q ? searchProducts(baseFiltered, q) : baseFiltered;
@@ -979,14 +1074,53 @@ export function AppContent() {
           getDiscountPercent(a.price, a.compareAtPrice)
       );
     } else if (sortBy === 'price_asc') {
-      sorted.sort((a, b) => a.price - b.price);
+      sorted.sort(
+        (a, b) =>
+          getProductPricing(a, campaigns).finalPrice - getProductPricing(b, campaigns).finalPrice
+      );
     } else if (sortBy === 'price_desc') {
-      sorted.sort((a, b) => b.price - a.price);
+      sorted.sort(
+        (a, b) =>
+          getProductPricing(b, campaigns).finalPrice - getProductPricing(a, campaigns).finalPrice
+      );
     } else if (sortBy === 'newest') {
       sorted.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
     }
     return sorted;
-  }, [products, selectedCategory, selectedStoreId, deferredSearchQuery, sortBy, minPriceFilter, maxPriceFilter, onlyAvailable]);
+  }, [
+    products,
+    siteSettings.campaigns,
+    selectedCategory,
+    selectedStoreId,
+    selectedBrand,
+    deferredSearchQuery,
+    sortBy,
+    minPriceFilter,
+    maxPriceFilter,
+    onlyAvailable,
+    onlyDiscounted,
+  ]);
+
+  const activeFilterCount =
+    (selectedCategory !== 'همه' ? 1 : 0) +
+    (selectedStoreId !== 'all' ? 1 : 0) +
+    (selectedBrand !== 'all' ? 1 : 0) +
+    (searchQuery.trim() ? 1 : 0) +
+    (minPriceFilter.trim() ? 1 : 0) +
+    (maxPriceFilter.trim() ? 1 : 0) +
+    (onlyAvailable ? 1 : 0) +
+    (onlyDiscounted ? 1 : 0);
+
+  const resetAllFilters = () => {
+    setSelectedCategory('همه');
+    setSelectedStoreId('all');
+    setSelectedBrand('all');
+    setSearchQuery('');
+    setMinPriceFilter('');
+    setMaxPriceFilter('');
+    setOnlyAvailable(false);
+    setOnlyDiscounted(false);
+  };
 
   const visibleProducts = useMemo(() => filteredProducts.slice(0, visibleCount), [filteredProducts, visibleCount]);
 
@@ -1089,11 +1223,25 @@ export function AppContent() {
             )}
           </nav>
 
-          {/* Cart & mobile menu */}
+          {/* Wishlist, Cart & mobile menu */}
           <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
+              onClick={() => setWishlistOpen(true)}
+              aria-label={`لیست علاقه‌مندی‌ها (${formatNumberFa(wishlistProducts.length)})`}
+              className="relative min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl border border-neutral-200/80 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80 text-neutral-700 dark:text-neutral-200 hover:border-[#C81E3A] hover:text-[#C81E3A] transition-colors cursor-pointer"
+            >
+              <Heart className={`w-4 h-4 ${wishlistProducts.length > 0 ? 'fill-[#C81E3A] text-[#C81E3A]' : ''}`} />
+              {wishlistProducts.length > 0 && (
+                <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C81E3A] text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow">
+                  {formatNumberFa(wishlistProducts.length)}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setCartOpen(true)}
-              className="brand-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+              className="brand-btn min-h-[38px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShoppingCart className="w-4 h-4" />
               <span>سبد خرید</span>
@@ -1306,15 +1454,17 @@ export function AppContent() {
                   </p>
                 </div>
 
-                <div className="relative w-full md:w-80">
-                  <Search className="w-4 h-4 text-neutral-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="جستجوی نام کالا، برند یا فروشگاه..."
-                    className="w-full pr-10 pl-4 py-2.5 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#12151B] focus:outline-none focus:ring-2 focus:ring-[#C81E3A]/30"
-                  />
-                </div>
+                <InstantSearchBox
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  products={products}
+                  campaigns={siteSettings.campaigns || []}
+                  onSelectProduct={setSelectedProduct}
+                  onSelectBrand={(brand) => {
+                    setSelectedBrand(brand);
+                    setSearchQuery('');
+                  }}
+                />
               </div>
 
               {/* Interactive category filter tabs & sort control */}
@@ -1375,9 +1525,25 @@ export function AppContent() {
                 </div>
               </div>
 
-              {/* Practical filters: price range and in-stock only */}
-              <div className="flex flex-col sm:flex-row sm:items-end gap-3 rounded-2xl border border-neutral-200/80 dark:border-neutral-800 bg-white/55 dark:bg-neutral-900/45 p-3">
-                <div className="grid grid-cols-2 gap-2 flex-1">
+              {/* Practical filters: brand, price range, in-stock, discounted, and view toggle */}
+              <div className="flex flex-col lg:flex-row lg:items-end gap-3 rounded-2xl border border-neutral-200/80 dark:border-neutral-800 bg-white/55 dark:bg-neutral-900/45 p-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1">
+                  <label className="text-[11px] text-neutral-500 space-y-1">
+                    <span className="block">برند</span>
+                    <select
+                      value={selectedBrand}
+                      onChange={(e) => setSelectedBrand(e.target.value)}
+                      aria-label="فیلتر بر اساس برند"
+                      className="w-full min-h-10 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#12151B] px-3 py-2 text-xs text-neutral-900 dark:text-white outline-none focus:ring-2 focus:ring-[#C81E3A]/25"
+                    >
+                      <option value="all">همه برندها ({formatNumberFa(availableBrands.length)})</option>
+                      {availableBrands.map((brand) => (
+                        <option key={brand} value={brand}>
+                          {brand}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <label className="text-[11px] text-neutral-500 space-y-1">
                     <span className="block">حداقل قیمت (تومان)</span>
                     <input
@@ -1387,7 +1553,7 @@ export function AppContent() {
                       value={minPriceFilter}
                       onChange={(e) => setMinPriceFilter(e.target.value)}
                       placeholder="بدون محدودیت"
-                      className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#12151B] px-3 py-2 text-xs text-neutral-900 dark:text-white outline-none focus:ring-2 focus:ring-[#C81E3A]/25"
+                      className="w-full min-h-10 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#12151B] px-3 py-2 text-xs text-neutral-900 dark:text-white outline-none focus:ring-2 focus:ring-[#C81E3A]/25"
                     />
                   </label>
                   <label className="text-[11px] text-neutral-500 space-y-1">
@@ -1399,33 +1565,145 @@ export function AppContent() {
                       value={maxPriceFilter}
                       onChange={(e) => setMaxPriceFilter(e.target.value)}
                       placeholder="بدون محدودیت"
-                      className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#12151B] px-3 py-2 text-xs text-neutral-900 dark:text-white outline-none focus:ring-2 focus:ring-[#C81E3A]/25"
+                      className="w-full min-h-10 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#12151B] px-3 py-2 text-xs text-neutral-900 dark:text-white outline-none focus:ring-2 focus:ring-[#C81E3A]/25"
                     />
                   </label>
                 </div>
-                <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-neutral-200 dark:border-neutral-700 px-3 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={onlyAvailable}
-                    onChange={(e) => setOnlyAvailable(e.target.checked)}
-                    className="accent-[#C81E3A]"
-                  />
-                  فقط کالاهای قابل سفارش
-                </label>
-                {(minPriceFilter || maxPriceFilter || onlyAvailable) && (
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-[#12151B] px-3 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={onlyAvailable}
+                      onChange={(e) => setOnlyAvailable(e.target.checked)}
+                      className="accent-[#C81E3A]"
+                    />
+                    فقط موجود
+                  </label>
+                  <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-[#12151B] px-3 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={onlyDiscounted}
+                      onChange={(e) => setOnlyDiscounted(e.target.checked)}
+                      className="accent-[#C81E3A]"
+                    />
+                    فقط تخفیف‌دار
+                  </label>
+
+                  <div
+                    role="group"
+                    aria-label="حالت نمایش محصولات"
+                    className="inline-flex items-center p-1 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-100/90 dark:bg-neutral-900"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setCatalogLayout('grid')}
+                      aria-pressed={catalogLayout === 'grid'}
+                      aria-label="نمایش شبکه‌ای"
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                        catalogLayout === 'grid'
+                          ? 'bg-white dark:bg-[#1A202B] text-[#C81E3A] shadow-sm'
+                          : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <LayoutGrid className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCatalogLayout('list')}
+                      aria-pressed={catalogLayout === 'list'}
+                      aria-label="نمایش لیستی"
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                        catalogLayout === 'list'
+                          ? 'bg-white dark:bg-[#1A202B] text-[#C81E3A] shadow-sm'
+                          : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <List className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Active removable filter chips */}
+              {activeFilterCount > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-neutral-500">فیلترهای فعال:</span>
+                  {selectedCategory !== 'همه' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory('همه')}
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 text-[11px] font-medium hover:border-[#C81E3A] cursor-pointer"
+                    >
+                      دسته: {selectedCategory} <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {selectedBrand !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBrand('all')}
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 text-[11px] font-medium hover:border-[#C81E3A] cursor-pointer"
+                    >
+                      برند: {selectedBrand} <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {selectedStoreId !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedStoreId('all')}
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 text-[11px] font-medium hover:border-[#C81E3A] cursor-pointer"
+                    >
+                      فروشگاه: {stores.find((s) => s.id === selectedStoreId)?.name || 'انتخابی'} <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {searchQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 text-[11px] font-medium hover:border-[#C81E3A] cursor-pointer"
+                    >
+                      جستجو: {searchQuery.trim()} <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {onlyAvailable && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyAvailable(false)}
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 text-[11px] font-medium hover:border-[#C81E3A] cursor-pointer"
+                    >
+                      فقط موجود <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {onlyDiscounted && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyDiscounted(false)}
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 text-[11px] font-medium hover:border-[#C81E3A] cursor-pointer"
+                    >
+                      فقط تخفیف‌دار <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {(minPriceFilter || maxPriceFilter) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMinPriceFilter('');
+                        setMaxPriceFilter('');
+                      }}
+                      className="min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 text-[11px] font-medium hover:border-[#C81E3A] cursor-pointer"
+                    >
+                      بازه قیمت <X className="w-3 h-3" />
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      setMinPriceFilter('');
-                      setMaxPriceFilter('');
-                      setOnlyAvailable(false);
-                    }}
-                    className="min-h-10 px-3 rounded-xl text-xs font-semibold text-[#C81E3A] hover:bg-rose-50 dark:hover:bg-rose-950/20"
+                    onClick={resetAllFilters}
+                    className="min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold text-[#C81E3A] hover:bg-rose-50 dark:hover:bg-rose-950/25 cursor-pointer"
                   >
-                    پاک‌کردن فیلتر قیمت/موجودی
+                    پاک‌کردن همه
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               {compareProducts.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C81E3A]/25 bg-rose-50/60 px-4 py-3 dark:bg-rose-950/15">
@@ -1437,8 +1715,14 @@ export function AppContent() {
                 </div>
               )}
 
-              {/* Richer Liquid-Glass Product Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {/* Richer Liquid-Glass Product Grid / List */}
+              <div
+                className={
+                  catalogLayout === 'list'
+                    ? 'flex flex-col gap-4'
+                    : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6'
+                }
+              >
                 {visibleProducts.map((product, idx) => {
                   const pricing = getProductPricing(product, siteSettings.campaigns || []);
                   const discount = pricing.discountPercent;
@@ -1446,6 +1730,7 @@ export function AppContent() {
                     ? resolveCampaignTheme(pricing.campaign)
                     : null;
                   const isCompared = compareProducts.some((item) => item.id === product.id);
+                  const isWishlisted = wishlistIds.includes(product.id);
                   const effAvail = getEffectiveAvailability(product);
                   const availMeta = AVAILABILITY_LABELS[effAvail];
                   const orderable = isProductOrderable(product);
@@ -1461,39 +1746,62 @@ export function AppContent() {
                     <article
                       key={product.id}
                       style={cardStyle}
-                      className="group glass-surface card-interactive product-card-enter border border-white/60 dark:border-neutral-800/80 rounded-3xl overflow-hidden flex flex-col"
+                      className={`group glass-surface card-interactive product-card-enter border border-white/60 dark:border-neutral-800/80 rounded-3xl overflow-hidden flex ${
+                        catalogLayout === 'list' ? 'flex-col sm:flex-row' : 'flex-col'
+                      }`}
                     >
-                      <button
-                        type="button"
-                        aria-label={`مشاهده جزئیات ${product.title}`}
-                        onClick={() => setSelectedProduct(product)}
-                        className="aspect-[4/3] w-full bg-[#F4F4F6] dark:bg-neutral-900 overflow-hidden cursor-pointer text-right relative hover-sheen"
+                      <div
+                        className={`relative bg-[#F4F4F6] dark:bg-neutral-900 overflow-hidden shrink-0 ${
+                          catalogLayout === 'list'
+                            ? 'aspect-[4/3] sm:w-64 sm:aspect-auto'
+                            : 'aspect-[4/3] w-full'
+                        }`}
                       >
-                        <SafeImage
-                          src={product.imageUrl}
-                          alt={product.title}
-                          priority={idx < 2}
-                          width={480}
-                          height={360}
-                          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                          className="w-full h-full object-cover card-image-zoom"
-                        />
+                        <button
+                          type="button"
+                          aria-label={`مشاهده جزئیات ${product.title}`}
+                          onClick={() => setSelectedProduct(product)}
+                          className="w-full h-full cursor-pointer text-right block hover-sheen"
+                        >
+                          <SafeImage
+                            src={product.imageUrl}
+                            alt={product.title}
+                            priority={idx < 2}
+                            width={480}
+                            height={360}
+                            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                            className="w-full h-full object-cover card-image-zoom"
+                          />
+                        </button>
                         {discount > 0 && (
                           <span
                             style={campaignTheme?.badgeStyle}
-                            className="absolute right-3 top-3 rounded-lg bg-[#C81E3A] px-2 py-0.5 text-[11px] font-bold text-white shadow tabular-nums transition-transform duration-200 group-hover:scale-105"
+                            className="pointer-events-none absolute right-3 top-3 rounded-lg bg-[#C81E3A] px-2 py-0.5 text-[11px] font-bold text-white shadow tabular-nums transition-transform duration-200 group-hover:scale-105"
                           >
                             {formatNumberFa(discount)}٪-
                           </span>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => toggleWishlist(product.id)}
+                          aria-pressed={isWishlisted}
+                          aria-label={isWishlisted ? `حذف ${product.title} از علاقه‌مندی‌ها` : `افزودن ${product.title} به علاقه‌مندی‌ها`}
+                          className={`absolute left-3 top-3 w-9 h-9 rounded-xl backdrop-blur-md border flex items-center justify-center shadow-sm transition-transform hover:scale-105 cursor-pointer ${
+                            isWishlisted
+                              ? 'bg-white/95 border-[#C81E3A]/40 text-[#C81E3A]'
+                              : 'bg-white/80 dark:bg-neutral-900/75 border-white/70 dark:border-neutral-700 text-neutral-600 dark:text-neutral-200 hover:text-[#C81E3A]'
+                          }`}
+                        >
+                          <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-[#C81E3A]' : ''}`} />
+                        </button>
                         {effAvail !== 'in_stock' && (
                           <span
-                            className={`absolute left-3 top-3 rounded-lg border px-2 py-0.5 text-[10px] font-bold shadow-sm ${availMeta.className}`}
+                            className={`pointer-events-none absolute left-3 bottom-3 rounded-lg border px-2 py-0.5 text-[10px] font-bold shadow-sm ${availMeta.className}`}
                           >
                             {availMeta.short}
                           </span>
                         )}
-                      </button>
+                      </div>
 
                       <div className="p-5 flex-1 flex flex-col space-y-2.5">
                         <div className="flex items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
@@ -1696,6 +2004,13 @@ export function AppContent() {
                 </div>
               </section>
             )}
+
+            <RecentlyViewedStrip
+              products={recentProducts}
+              campaigns={siteSettings.campaigns || []}
+              onSelectProduct={setSelectedProduct}
+              onClearHistory={clearRecentHistory}
+            />
 
             {/* Section 3b: Brand & Trust Editorial Strip (real catalog metrics) */}
             <section className="max-w-7xl mx-auto px-4 md:px-6 pb-14 content-auto">
@@ -2171,11 +2486,30 @@ export function AppContent() {
         onOrderCreated={(newOrder) => setOrders((prev) => [newOrder, ...prev])}
       />
 
+      {wishlistOpen && (
+        <Suspense fallback={null}>
+          <WishlistDrawer
+            open={wishlistOpen}
+            products={wishlistProducts}
+            campaigns={siteSettings.campaigns || []}
+            onClose={() => setWishlistOpen(false)}
+            onRemove={(id) => toggleWishlist(id)}
+            onClearAll={clearWishlist}
+            onSelectProduct={setSelectedProduct}
+            onAddToCart={addToCart}
+          />
+        </Suspense>
+      )}
+
       {selectedProduct && (
         <Suspense fallback={null}>
           <ProductDetailModal
             product={selectedProduct}
             campaigns={siteSettings.campaigns || []}
+            allProducts={products}
+            isWishlisted={wishlistIds.includes(selectedProduct.id)}
+            onToggleWishlist={toggleWishlist}
+            onSelectProduct={setSelectedProduct}
             onClose={() => setSelectedProduct(null)}
             onAddToCart={addToCart}
           />
