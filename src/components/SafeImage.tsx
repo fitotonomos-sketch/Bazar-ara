@@ -44,7 +44,11 @@ export function SafeImage({
     );
   }
 
-  return (
+  const webpSrc = /^\/images\/[^?]+\.jpe?g$/i.test(src)
+    ? src.replace(/\.jpe?g$/i, '.webp')
+    : null;
+
+  const imgEl = (
     <img
       src={src}
       alt={alt}
@@ -60,4 +64,15 @@ export function SafeImage({
       className={`${className} ${priority ? 'opacity-100' : `transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}`}
     />
   );
+
+  if (webpSrc) {
+    return (
+      <picture className="contents">
+        <source srcSet={webpSrc} type="image/webp" sizes={sizes} />
+        {imgEl}
+      </picture>
+    );
+  }
+
+  return imgEl;
 }

@@ -129,7 +129,7 @@ app.use((req, res, next) => {
   if (p.startsWith('/assets/')) {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   } else if (p.startsWith('/images/') || p.startsWith('/src/assets/images/') || p === '/og-preview.jpg' || p === '/icon.svg') {
-    res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+    res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
   }
   next();
 });
@@ -2014,7 +2014,7 @@ async function startServer() {
             } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
               res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
             } else if (/\.(jpe?g|png|webp|avif|svg|woff2?)$/i.test(filePath)) {
-              res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+              res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
             }
           },
         })

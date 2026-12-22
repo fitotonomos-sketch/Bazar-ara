@@ -92,13 +92,13 @@ export function PromoTickerBar({
       aria-label="اعلان‌های ویژه و کمپین‌های فعال"
       className="relative bg-[#0E1117] text-white border-b border-white/10"
     >
-      <div className="max-w-[1600px] mx-auto flex items-center h-9 px-3 sm:px-4 gap-3">
+      <div className="max-w-[1600px] mx-auto flex items-center h-10 px-3 sm:px-4 gap-3">
         <div className="promo-marquee-viewport flex-1 min-w-0">
           <div className="promo-marquee-track items-center">
             {loopItems.map((item, idx) => (
               <div
                 key={`${item.id}-${idx}`}
-                className="inline-flex items-center gap-2.5 pl-8 shrink-0 text-[11px] sm:text-xs font-medium text-neutral-100 whitespace-nowrap"
+                className="inline-flex items-center gap-3 pl-8 shrink-0 text-[11px] sm:text-xs font-medium text-neutral-100 whitespace-nowrap"
               >
                 <span
                   aria-hidden="true"
@@ -108,7 +108,7 @@ export function PromoTickerBar({
                 <button
                   type="button"
                   onClick={onSelectCatalog}
-                  className="hover:text-[#F3D078] transition-colors cursor-pointer"
+                  className="min-h-[28px] inline-flex items-center px-1 hover:text-[#F3D078] transition-colors cursor-pointer"
                 >
                   {item.text}
                 </button>
@@ -117,7 +117,7 @@ export function PromoTickerBar({
                     type="button"
                     onClick={() => void handleCopy(item.couponCode!)}
                     title={`کپی کد ${item.couponCode}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-mono-tabular font-semibold text-white hover:bg-white/20 transition-colors cursor-pointer"
+                    className="min-h-[28px] inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-mono-tabular font-semibold text-white hover:bg-white/20 transition-colors cursor-pointer"
                     dir="ltr"
                   >
                     {copiedCode === item.couponCode ? (

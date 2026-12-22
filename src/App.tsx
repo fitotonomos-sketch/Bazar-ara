@@ -1185,12 +1185,13 @@ export function AppContent() {
             </span>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             {authReady && user ? (
               <>
                 <button
+                  type="button"
                   onClick={() => setView('orders')}
-                  className={`inline-flex items-center gap-1 hover:text-[#C81E3A] cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[32px] px-1 inline-flex items-center gap-1 hover:text-[#C81E3A] cursor-pointer whitespace-nowrap ${
                     view === 'orders' ? 'text-[#C81E3A] font-semibold' : 'text-neutral-600 dark:text-neutral-300'
                   }`}
                 >
@@ -1199,8 +1200,9 @@ export function AppContent() {
                 </button>
                 {isVendorAdmin && (
                   <button
+                    type="button"
                     onClick={() => setView('vendor')}
-                    className={`inline-flex items-center gap-1 hover:text-[#C81E3A] cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[32px] px-1 inline-flex items-center gap-1 hover:text-[#C81E3A] cursor-pointer whitespace-nowrap ${
                       view === 'vendor' ? 'text-[#C81E3A] font-semibold' : 'text-neutral-600 dark:text-neutral-300'
                     }`}
                   >
@@ -1210,8 +1212,9 @@ export function AppContent() {
                 )}
                 {isSuperAdmin && (
                   <button
+                    type="button"
                     onClick={() => setView('admin')}
-                    className={`inline-flex items-center gap-1 hover:text-[#C81E3A] cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[32px] px-1 inline-flex items-center gap-1 hover:text-[#C81E3A] cursor-pointer whitespace-nowrap ${
                       view === 'admin' ? 'text-[#C81E3A] font-semibold' : 'text-neutral-600 dark:text-neutral-300'
                     }`}
                   >
@@ -1220,8 +1223,9 @@ export function AppContent() {
                   </button>
                 )}
                 <button
+                  type="button"
                   onClick={() => void handleLogout()}
-                  className="inline-flex items-center gap-1 text-neutral-500 hover:text-rose-600 cursor-pointer whitespace-nowrap"
+                  className="min-h-[32px] px-1 inline-flex items-center gap-1 text-neutral-500 hover:text-rose-600 cursor-pointer whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   خروج
@@ -1229,8 +1233,9 @@ export function AppContent() {
               </>
             ) : (
               <button
+                type="button"
                 onClick={() => void handleLogin()}
-                className="inline-flex items-center gap-1 text-neutral-700 dark:text-neutral-300 hover:text-[#C81E3A] font-medium cursor-pointer whitespace-nowrap"
+                className="min-h-[32px] px-1.5 inline-flex items-center gap-1.5 text-neutral-700 dark:text-neutral-300 hover:text-[#C81E3A] font-medium cursor-pointer whitespace-nowrap rounded-lg"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 ورود / ثبت‌نام با گوگل
@@ -1986,21 +1991,21 @@ export function AppContent() {
             </p>
           </div>
 
-          <div className="md:col-span-3 space-y-2.5 text-xs">
-            <h3 className="font-bold text-neutral-900 dark:text-white mb-3">دسترسی سریع</h3>
-            <button onClick={() => setView('home')} className="block text-neutral-600 dark:text-neutral-400 hover:text-[#C81E3A] cursor-pointer">
+          <div className="md:col-span-3 space-y-1 text-xs">
+            <h3 className="font-bold text-neutral-900 dark:text-white mb-2">دسترسی سریع</h3>
+            <button type="button" onClick={() => setView('home')} className="min-h-[32px] flex items-center text-neutral-600 dark:text-neutral-400 hover:text-[#C81E3A] cursor-pointer">
               {siteSettings.navProductsLabel || 'محصولات'}
             </button>
-            <button onClick={() => setView('stores')} className="block text-neutral-600 dark:text-neutral-400 hover:text-[#C81E3A] cursor-pointer">
+            <button type="button" onClick={() => setView('stores')} className="min-h-[32px] flex items-center text-neutral-600 dark:text-neutral-400 hover:text-[#C81E3A] cursor-pointer">
               {siteSettings.navStoresLabel || 'فروشگاه‌ها'}
             </button>
             {siteSettings.vendorSignupEnabled !== false && (
-              <button onClick={() => setView('sell')} className="block text-neutral-600 dark:text-neutral-400 hover:text-[#C81E3A] cursor-pointer">
+              <button type="button" onClick={() => setView('sell')} className="min-h-[32px] flex items-center text-neutral-600 dark:text-neutral-400 hover:text-[#C81E3A] cursor-pointer">
                 {siteSettings.navSellLabel || 'ثبت‌نام فروشندگان'}
               </button>
             )}
             {siteSettings.aiEnabled !== false && (
-              <button onClick={() => setView('ai')} className="block text-neutral-600 dark:text-neutral-400 hover:text-[#C81E3A] cursor-pointer">
+              <button type="button" onClick={() => setView('ai')} className="min-h-[32px] flex items-center text-neutral-600 dark:text-neutral-400 hover:text-[#C81E3A] cursor-pointer">
                 {siteSettings.navAiLabel || 'دستیار خرید هوشمند'}
               </button>
             )}

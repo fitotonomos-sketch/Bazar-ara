@@ -314,15 +314,6 @@ html.dark .card-interactive:hover {
 }
 
 /* Special metallic gold signature on matte obsidian black badge in footer */
-@keyframes alphaGoldShimmer {
-  0% {
-    background-position: 200% 50%;
-  }
-  100% {
-    background-position: -200% 50%;
-  }
-}
-
 .alpha-signature-badge {
   background: linear-gradient(145deg, #0b0b0d 0%, #050506 60%, #14120c 100%);
   border: 1px solid rgba(212, 175, 55, 0.45);
@@ -346,17 +337,14 @@ html.dark .card-interactive:hover {
   background: linear-gradient(
     90deg,
     #b8860b 0%,
-    #f5d061 24%,
-    #fef08a 42%,
-    #d4af37 58%,
-    #fbbf24 76%,
-    #b8860b 100%
+    #f5d061 28%,
+    #fef08a 50%,
+    #d4af37 72%,
+    #fbbf24 100%
   );
-  background-size: 220% auto;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: alphaGoldShimmer 5.5s linear infinite;
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55));
 }
 

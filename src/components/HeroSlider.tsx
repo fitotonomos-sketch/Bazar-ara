@@ -77,7 +77,9 @@ export function HeroSlider({
         if (slide.image) {
           const img = new window.Image();
           img.referrerPolicy = 'no-referrer';
-          img.src = slide.image;
+          img.src = /^\/images\/[^?]+\.jpe?g$/i.test(slide.image)
+            ? slide.image.replace(/\.jpe?g$/i, '.webp')
+            : slide.image;
         }
       }
     }, 600);
