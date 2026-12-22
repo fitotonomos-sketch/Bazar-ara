@@ -218,7 +218,7 @@ function CustomSectionCard({
   const items = selectSectionProducts(section, products);
   if (items.length === 0) return null;
 
-  const visibleItems = items.slice(0, 10);
+  const visibleItems = items.slice(0, 5);
 
   const handleCta = () => {
     if (section.ctaCategory) {
@@ -364,7 +364,7 @@ function CustomSectionCard({
                     <button
                       type="button"
                       onClick={() => onSelectProduct(product)}
-                      className={`text-right text-sm font-bold leading-snug line-clamp-2 transition-opacity duration-200 hover:opacity-85 cursor-pointer ${theme.cardTitle}`}
+                      className={`min-h-[28px] py-0.5 text-right text-sm font-bold leading-snug line-clamp-2 transition-opacity duration-200 hover:opacity-85 cursor-pointer ${theme.cardTitle}`}
                     >
                       {product.title}
                     </button>
@@ -386,7 +386,7 @@ function CustomSectionCard({
                           type="button"
                           onClick={() => onSelectProduct(product)}
                           aria-label={`جزئیات ${product.title}`}
-                          className={`p-2 rounded-xl border transition-all duration-200 active:scale-95 cursor-pointer ${
+                          className={`w-9 h-9 flex items-center justify-center rounded-xl border transition-all duration-200 active:scale-95 cursor-pointer ${
                             theme.isDark
                               ? 'border-white/20 text-white hover:bg-white/15'
                               : 'border-neutral-300 text-neutral-700 hover:border-[#C81E3A]'
@@ -401,7 +401,7 @@ function CustomSectionCard({
                             hasVariants ? onSelectProduct(product) : onAddToCart(product)
                           }
                           aria-label={`افزودن ${product.title}`}
-                          className={`p-2 rounded-xl transition-all duration-200 hover:scale-105 active:scale-95 disabled:opacity-40 cursor-pointer ${theme.ctaBtn}`}
+                          className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all duration-200 hover:scale-105 active:scale-95 disabled:opacity-40 cursor-pointer ${theme.ctaBtn}`}
                         >
                           <ShoppingBag className="w-3.5 h-3.5" />
                         </button>

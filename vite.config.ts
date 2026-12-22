@@ -63,10 +63,9 @@ export default defineConfig(({mode}) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('firebase')) return 'vendor-firebase';
-            if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
-            if (id.includes('lucide-react')) return 'vendor-icons';
-            if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) return 'vendor-react';
+            if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
+            if (/\/node_modules\/(@firebase|firebase)\//.test(id)) return 'vendor-firebase';
+            if (/\/node_modules\/lucide-react\//.test(id)) return 'vendor-icons';
             return undefined;
           },
         },

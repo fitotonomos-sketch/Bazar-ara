@@ -126,10 +126,10 @@ app.use((req, res, next) => {
   if (p.startsWith('/sistanwolf') || p.startsWith('/frooshandeghan')) {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   }
-  if (p.startsWith('/assets/')) {
+  if (p.startsWith('/assets/') || p.startsWith('/images/') || p.startsWith('/src/assets/images/')) {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-  } else if (p.startsWith('/images/') || p.startsWith('/src/assets/images/') || p === '/og-preview.jpg' || p === '/icon.svg') {
-    res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
+  } else if (p === '/og-preview.jpg' || p === '/icon.svg') {
+    res.setHeader('Cache-Control', 'public, max-age=7776000, stale-while-revalidate=86400');
   }
   next();
 });

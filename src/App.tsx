@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useS
 import {
   ArrowUp,
   Award,
+  Check,
   ExternalLink,
   Eye,
   GitCompareArrows,
@@ -1571,22 +1572,42 @@ export function AppContent() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-[#12151B] px-3 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer whitespace-nowrap">
+                  <label className="relative inline-flex min-h-11 items-center gap-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-[#12151B] px-3.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 cursor-pointer whitespace-nowrap select-none focus-within:ring-2 focus-within:ring-[#C81E3A]/30">
                     <input
                       type="checkbox"
                       checked={onlyAvailable}
                       onChange={(e) => setOnlyAvailable(e.target.checked)}
-                      className="accent-[#C81E3A]"
+                      className="sr-only peer"
                     />
+                    <span
+                      aria-hidden="true"
+                      className={`w-4 h-4 rounded border flex items-center justify-center transition-colors shrink-0 ${
+                        onlyAvailable
+                          ? 'bg-[#C81E3A] border-[#C81E3A] text-white'
+                          : 'border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900'
+                      }`}
+                    >
+                      {onlyAvailable && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
                     فقط موجود
                   </label>
-                  <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-[#12151B] px-3 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer whitespace-nowrap">
+                  <label className="relative inline-flex min-h-11 items-center gap-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-[#12151B] px-3.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 cursor-pointer whitespace-nowrap select-none focus-within:ring-2 focus-within:ring-[#C81E3A]/30">
                     <input
                       type="checkbox"
                       checked={onlyDiscounted}
                       onChange={(e) => setOnlyDiscounted(e.target.checked)}
-                      className="accent-[#C81E3A]"
+                      className="sr-only peer"
                     />
+                    <span
+                      aria-hidden="true"
+                      className={`w-4 h-4 rounded border flex items-center justify-center transition-colors shrink-0 ${
+                        onlyDiscounted
+                          ? 'bg-[#C81E3A] border-[#C81E3A] text-white'
+                          : 'border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900'
+                      }`}
+                    >
+                      {onlyDiscounted && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
                     فقط تخفیف‌دار
                   </label>
 
@@ -1830,7 +1851,7 @@ export function AppContent() {
 
                         <button
                           onClick={() => setSelectedProduct(product)}
-                          className="text-right text-base font-bold text-neutral-900 dark:text-white leading-snug line-clamp-2 hover:text-[#C81E3A] transition-colors cursor-pointer"
+                          className="min-h-[28px] py-0.5 text-right text-base font-bold text-neutral-900 dark:text-white leading-snug line-clamp-2 hover:text-[#C81E3A] transition-colors cursor-pointer"
                         >
                           {product.title}
                         </button>

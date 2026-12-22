@@ -44,9 +44,13 @@ export function SafeImage({
     );
   }
 
-  const webpSrc = /^\/images\/[^?]+\.jpe?g$/i.test(src)
-    ? src.replace(/\.jpe?g$/i, '.webp')
-    : null;
+  const isLocalJpg = /^\/images\/[^?]+\.jpe?g$/i.test(src);
+  const webpSrc = isLocalJpg ? src.replace(/\.jpe?g$/i, '.webp') : null;
+  const isLocalProd = /^\/images\/prod_[^?]+\.jpe?g$/i.test(src);
+  const webpSrcSet =
+    isLocalProd && webpSrc
+      ? `${webpSrc.replace(/\.webp$/i, '-480.webp')} 480w, ${webpSrc} 960w`
+      : webpSrc;
 
   const imgEl = (
     <img
@@ -65,10 +69,10 @@ export function SafeImage({
     />
   );
 
-  if (webpSrc) {
+  if (webpSrcSet) {
     return (
       <picture className="contents">
-        <source srcSet={webpSrc} type="image/webp" sizes={sizes} />
+        <source srcSet={webpSrcSet} type="image/webp" sizes={sizes} />
         {imgEl}
       </picture>
     );
