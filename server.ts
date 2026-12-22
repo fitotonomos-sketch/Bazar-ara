@@ -126,7 +126,9 @@ app.use((req, res, next) => {
   if (p.startsWith('/sistanwolf') || p.startsWith('/frooshandeghan')) {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   }
-  if (p.startsWith('/src/assets/images/') || p === '/og-preview.jpg' || p === '/icon.svg') {
+  if (p.startsWith('/assets/')) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  } else if (p.startsWith('/images/') || p.startsWith('/src/assets/images/') || p === '/og-preview.jpg' || p === '/icon.svg') {
     res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
   }
   next();
@@ -210,7 +212,7 @@ const getGeminiClient = (apiKeyOverride?: string) => {
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { 'User-Agent': 'BazarAra-Bot/1.0' } },
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
 };
 
@@ -462,6 +464,72 @@ async function callOpenAiCompatible(
   return data.choices?.[0]?.message?.content?.trim() || '';
 }
 
+function extractUpstreamErrorMessage(err: unknown): string {
+  if (!err || typeof err !== 'object') {
+    return 'خطا در ارتباط با سرویس هوش مصنوعی';
+  }
+  const e = err as {
+    name?: string;
+    status?: number;
+    statusCode?: number;
+    message?: string;
+    body?: string;
+    error?: unknown;
+  };
+  let statusCode = Number(e.statusCode || e.status || 0);
+  let apiStatus = '';
+  let apiReason = '';
+  let apiMessage = '';
+
+  if (typeof e.body === 'string' && e.body.trim()) {
+    try {
+      const parsed = JSON.parse(e.body) as unknown;
+      const root = Array.isArray(parsed) ? parsed[0] : parsed;
+      const inner = (root as { error?: { code?: number; status?: string; message?: string; details?: Array<{ reason?: string }> } })?.error;
+      if (inner) {
+        if (inner.code) statusCode = Number(inner.code) || statusCode;
+        if (inner.status) apiStatus = String(inner.status);
+        if (inner.message) apiMessage = String(inner.message);
+        const reasonItem = Array.isArray(inner.details)
+          ? inner.details.find((d) => d && typeof d.reason === 'string')
+          : undefined;
+        if (reasonItem?.reason) apiReason = reasonItem.reason;
+      }
+    } catch {
+      // non-JSON error body
+    }
+  }
+
+  const rawMsg = apiMessage || (typeof e.message === 'string' ? e.message : '');
+  const safeMsg = rawMsg.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]').replace(/sk-[0-9A-Za-z_-]{16,}/g, '[REDACTED]').slice(0, 260);
+  const tag = apiReason || apiStatus || (statusCode ? `HTTP ${statusCode}` : '');
+
+  if (apiReason === 'API_KEY_INVALID' || /api key not valid|api_key_invalid/i.test(safeMsg)) {
+    return 'کلید API سرویس هوش مصنوعی نامعتبر است. لطفاً در تنظیمات سرویس (Settings > Secrets) یا پنل مدیر اصلی کلید معتبر Gemini را بررسی کنید.';
+  }
+  if (apiStatus === 'PERMISSION_DENIED' || statusCode === 403) {
+    return 'دسترسی به سرویس Gemini رد شد (کد ۴۰۳). لطفاً وضعیت فعال بودن کلید API را در تنظیمات (Settings > Secrets) بررسی کنید.';
+  }
+  if (apiStatus === 'RESOURCE_EXHAUSTED' || statusCode === 429) {
+    return 'سهمیه یا محدودیت نرخ درخواست سرویس هوش مصنوعی تمام شده است. چند لحظه بعد دوباره تلاش کنید یا سطح کلید API را ارتقا دهید.';
+  }
+  if (apiStatus === 'NOT_FOUND' || statusCode === 404) {
+    return 'مدل هوش مصنوعی انتخاب‌شده در دسترس نیست. لطفاً در پنل مدیر مدل را روی gemini-helium یا gemini-3.5-flash-lite قرار دهید.';
+  }
+  if (apiStatus === 'FAILED_PRECONDITION' || /user location is not supported/i.test(safeMsg)) {
+    return 'سرویس Gemini در موقعیت جغرافیایی یا شرایط فعلی سرور در دسترس نیست (FAILED_PRECONDITION). می‌توانید از ارائه‌دهنده جایگزین مثل OpenRouter در پنل مدیر استفاده کنید.';
+  }
+  if (safeMsg && !safeMsg.includes('{"httpMeta"')) {
+    return tag ? `${safeMsg} (${tag})` : safeMsg;
+  }
+  if (apiMessage) {
+    return tag ? `${apiMessage.slice(0, 220)} (${tag})` : apiMessage.slice(0, 220);
+  }
+  return tag
+    ? `خطا در ارتباط با سرویس هوش مصنوعی (${tag}). لطفاً مدل و تنظیمات کلید API را بررسی کنید.`
+    : 'خطا در ارتباط با سرویس هوش مصنوعی';
+}
+
 // Helper: execute built-in Gemini Interactions API
 async function callGemini(
   modelInput: string | undefined,
@@ -477,12 +545,13 @@ async function callGemini(
     );
   }
   const model = modelInput && ALLOWED_GEMINI_MODELS.has(modelInput) ? modelInput : 'gemini-helium';
+  const cleanSystem = systemPrompt.trim();
 
   if (expectJson) {
     const interaction = await ai.interactions.create({
       model,
       input: inputText,
-      system_instruction: systemPrompt,
+      ...(cleanSystem ? { system_instruction: cleanSystem } : {}),
       store: false,
       response_format: {
         type: 'text',
@@ -506,7 +575,7 @@ async function callGemini(
   const interaction = await ai.interactions.create({
     model,
     input: inputText,
-    system_instruction: systemPrompt,
+    ...(cleanSystem ? { system_instruction: cleanSystem } : {}),
     store: false,
   });
   return interaction.output_text?.trim() || '';
@@ -655,16 +724,25 @@ app.get('/api/backend/schema.sql', (_req: Request, res: Response) => {
   res.send(getPublicSchemaSql());
 });
 
-// 0d. Public non-PII storefront bootstrap (used when Firebase is unreachable in Iran or in backend-first mode)
+// 0d. Public non-PII storefront bootstrap (used when Firebase is unreachable or in backend-first mode)
 app.get('/api/backend/public/bootstrap', async (_req: Request, res: Response) => {
   try {
     const payload = await getPublicBootstrapPayload();
     res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
     res.json(payload);
   } catch (err: unknown) {
-    res.status(503).json({
+    // Return honest unconfigured status (HTTP 200) instead of noisy 503 so clients cleanly use Firebase without console errors.
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.status(200).json({
       ok: false,
-      error: err instanceof Error ? err.message : 'دیتابیس مستقل موقتاً در دسترس نیست.',
+      configured: false,
+      driver: 'none',
+      preferredMode: 'auto',
+      siteSettings: null,
+      stores: [],
+      products: [],
+      reason: err instanceof Error ? err.message : 'دیتابیس مستقل پیکربندی نشده است.',
+      updatedAt: new Date().toISOString(),
     });
   }
 });
@@ -1031,7 +1109,8 @@ app.post('/api/ai/assistant', async (req: Request, res: Response) => {
     res.json({ mode, provider: usedProvider, text });
   } catch (err: unknown) {
     const status = (err as { status?: number })?.status;
-    const message = err instanceof Error ? err.message : 'خطا در ارتباط با سرویس هوش مصنوعی';
+    const message = extractUpstreamErrorMessage(err);
+    console.error('[AI assistant error]', status || '', message);
     res.status(status === 503 ? 503 : 502).json({ error: message });
   }
 });
@@ -1328,7 +1407,9 @@ app.post('/api/ai/test', async (req: Request, res: Response) => {
     }
     res.json({ ok: true, message: `اتصال به ${provider} موفق بود. پاسخ: ${text.slice(0, 60)}` });
   } catch (err: unknown) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'اتصال ناموفق بود.' });
+    const message = extractUpstreamErrorMessage(err);
+    console.error('[AI test error]', message);
+    res.status(502).json({ error: message });
   }
 });
 
@@ -1615,33 +1696,76 @@ async function readLiveSeoCatalog(): Promise<LiveSeoCatalog> {
 }
 
 function buildLlmsContent(origin: string, full: boolean, live: LiveSeoCatalog): string {
+  const safeOrigin = origin || '';
+  const abs = (p: string) => (safeOrigin ? `${safeOrigin}${p}` : p);
   const siteName = plainText(live.settings.siteName || 'بازارآرا', 80);
   const tagline = plainText(live.settings.siteTagline || 'بازار آنلاین چندفروشندگی فارسی', 180);
-  const catLines = live.categories.map((cat) => `- ${cat}: ${origin}/?category=${encodeURIComponent(cat)}`);
-  const productLines = live.products.slice(0, full ? 200 : 40).map((product) => {
+  const freeShip = Number(live.settings.freeShippingThreshold ?? 1500000);
+  const freeShipText = freeShip > 0
+    ? `ارسال رایگان برای سفارش‌های بالای ${freeShip.toLocaleString('fa-IR')} تومان.`
+    : 'هزینه ارسال در مرحله تسویه حساب محاسبه و نمایش داده می‌شود.';
+
+  const catLines = live.categories.map((cat) =>
+    `- [${cat}](${abs(`/?category=${encodeURIComponent(cat)}`)})`
+  );
+  const productLines = live.products.slice(0, full ? 200 : 30).map((product) => {
     const title = plainText(product.title || product.id, 120);
     const currentPrice = product.price !== undefined ? liveProductPricing(product, live.settings).finalPrice : undefined;
     const details = [product.brand, product.category, currentPrice ? `${currentPrice.toLocaleString('fa-IR')} تومان` : undefined]
       .filter(Boolean).map((item) => plainText(item, 80)).join(' · ');
-    return `- ${title}${details ? ` (${details})` : ''}: ${origin}/?product=${encodeURIComponent(product.id)}`;
+    return `- [${title}](${abs(`/?product=${encodeURIComponent(product.id)}`)})${details ? `: ${details}` : ''}`;
   });
   const storeLines = live.stores.slice(0, full ? 100 : 20).map((store) => {
-    const label = [store.name, store.city].filter(Boolean).map((item) => plainText(item, 80)).join(' — ');
-    return label ? `- ${label}` : '';
+    const name = plainText(store.name || store.id || '', 80);
+    const city = store.city ? ` (${plainText(store.city, 40)})` : '';
+    return name ? `- [${name}](${abs('/stores')})${city}` : '';
   }).filter(Boolean);
 
-  const summary = `# ${siteName} (BazarAra)\n\n> ${tagline}. این فایل راهنمای متنیِ محتوای عمومی و قابل‌مشاهدهٔ وب‌سایت است؛ فهرست‌ها از داده‌های منتشرشدهٔ فعلی ساخته می‌شوند.\n\n## Main URLs\n- Home & Catalog: ${origin}/\n- Stores: ${origin}/stores\n- Become a Seller: ${origin}/sell\n- AI Shopping Advisor: ${origin}/ai\n- Sitemap: ${origin}/sitemap.xml\n\n## Categories\n${catLines.length ? catLines.join('\n') : '- در حال حاضر دسته‌بندی عمومی ثبت‌شده‌ای برای نمایش وجود ندارد.'}\n\n## Published Products\n${productLines.length ? productLines.join('\n') : '- در حال حاضر محصول منتشرشده‌ای برای فهرست‌کردن وجود ندارد.'}\n\n## Public Storefront Capabilities\n- کاتالوگ عمومی محصولات منتشرشده و صفحات معرفی فروشگاه‌ها.\n- جستجو و فیلتر کاتالوگ، مشاهده مشخصات و مقایسه محصولات.\n- دستیار خرید هوشمند در صورت فعال‌بودن ماژول مربوطه.\n- ثبت سفارش و پیگیری بر اساس تنظیمات فعال فروشگاه.\n`;
+  const summary = [
+    `# ${siteName} (BazarAra)`,
+    '',
+    `> ${tagline}. بازارآرا یک بازار آنلاین چندفروشندگی فارسی با فروشگاه‌های معتبر، مقایسه قیمت و مشخصات، پرداخت و پیگیری سفارش و دستیار خرید هوشمند است.`,
+    '',
+    '## Main Pages',
+    `- [صفحه اصلی و کاتالوگ محصولات](${abs('/')}): مرور محصولات منتشرشده، جستجو و فیلتر پیشرفته`,
+    `- [فروشگاه‌های فعال](${abs('/stores')}): فهرست فروشگاه‌های تاییدشده و مشخصات هر غرفه`,
+    `- [ثبت‌نام فروشندگان](${abs('/sell')}): راهنما و فرم درخواست همکاری برای فروشندگان`,
+    `- [دستیار خرید هوشمند](${abs('/ai')}): مشاوره خرید و مقایسه کالاها بر اساس بودجه و نیاز`,
+    `- [نقشه سایت XML](${abs('/sitemap.xml')}): فهرست رسمی صفحات عمومی برای موتورهای جستجو`,
+    `- [نسخه کامل راهنما](${abs('/llms-full.txt')}): فهرست گسترده‌تر محصولات و فروشگاه‌ها`,
+    '',
+    '## Shipping, Returns & Public Policies',
+    `- ارسال و تحویل: ${freeShipText} ارسال به سراسر ایران انجام می‌شود.`,
+    '- بازگشت کالا و اصالت: بررسی وضعیت کالا، شرایط اصالت و امکان پیگیری سفارش بر اساس قوانین هر فروشگاه و پلتفرم انجام می‌شود.',
+    '- حریم خصوصی و دسترسی: اطلاعات حساب‌های کاربری، سفارش‌های خصوصی و پنل‌های مدیریتی عمومی نیستند.',
+    '',
+    '## Categories',
+    ...(catLines.length ? catLines : [`- [مشاهده همه محصولات](${abs('/')})`]),
+    '',
+    '## Published Products',
+    ...(productLines.length ? productLines : [`- [مشاهده کاتالوگ زنده محصولات](${abs('/')})`]),
+    '',
+  ].join('\n');
 
   if (!full) return summary;
-  return `${summary}\n## Active Stores\n${storeLines.length ? storeLines.join('\n') : '- اطلاعات عمومی فروشگاه‌ها در دسترس نیست.'}\n\n## Content Accuracy\n- محصولات و دسته‌ها از کاتالوگ عمومیِ منتشرشده استخراج می‌شوند.\n- موجودی، قیمت، تخفیف و وضعیت ارسال ممکن است تغییر کنند؛ پیش از خرید، اطلاعات صفحهٔ محصول و سبد خرید ملاک است.\n- آمار فروش، امتیازها و تضمین‌های تجاری فقط در صورت انتشار دادهٔ معتبر و قابل‌راستی‌آزمایی باید گزارش شوند.\n`;
+  return [
+    summary,
+    '## Active Stores',
+    ...(storeLines.length ? storeLines : [`- [مشاهده فروشگاه‌های فعال](${abs('/stores')})`]),
+    '',
+    '## Content Accuracy',
+    '- قیمت، موجودی، تخفیف و وضعیت ارسال ممکن است در هر لحظه تغییر کنند؛ پیش از خرید، اطلاعات صفحهٔ محصول و سبد خرید ملاک است.',
+    '- امتیازها، فروش و تضمین‌های تجاری فقط بر اساس داده‌های معتبر و قابل‌راستی‌آزمایی منتشر می‌شوند.',
+    '',
+  ].join('\n');
 }
 
 app.get('/robots.txt', (req: Request, res: Response) => {
   const origin = getRequestOrigin(req);
   const aiBots = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'Google-Extended', 'PerplexityBot', 'ClaudeBot', 'Applebot-Extended', 'Bingbot'];
-  const aiRules = aiBots.map((bot) => `User-agent: ${bot}\nAllow: /\nDisallow: /api/\nDisallow: /sistanwolf\nDisallow: /frooshandeghan`).join('\n\n');
+  const aiRules = aiBots.map((bot) => `User-agent: ${bot}\nAllow: /\nDisallow: /api/\nDisallow: /sistanwolf\nDisallow: /frooshandeghan\nDisallow: /orders`).join('\n\n');
   res.type('text/plain; charset=utf-8');
-  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /sistanwolf\nDisallow: /frooshandeghan\nDisallow: /orders\n\n${aiRules}\n\n${origin ? `Sitemap: ${origin}/sitemap.xml\nLLMS: ${origin}/llms.txt\n` : ''}`);
+  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /sistanwolf\nDisallow: /frooshandeghan\nDisallow: /orders\n\n${aiRules}\n\n${origin ? `Sitemap: ${origin}/sitemap.xml\n` : ''}`);
 });
 
 app.get('/llms.txt', async (req: Request, res: Response) => {

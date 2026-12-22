@@ -67,7 +67,26 @@ export function HeroSlider({
 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const touchStartX = useRef<number | null>(null);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => setMounted(true));
+    const preloadTimer = window.setTimeout(() => {
+      for (const slide of slides) {
+        if (slide.image) {
+          const img = new window.Image();
+          img.referrerPolicy = 'no-referrer';
+          img.src = slide.image;
+        }
+      }
+    }, 600);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(preloadTimer);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteSettings.heroBannerUrl, siteSettings.secondaryBannerUrl]);
 
   useEffect(() => {
     if (paused) return;
@@ -180,9 +199,9 @@ export function HeroSlider({
             )}
           </div>
 
-          {/* Slide controls with animated progress bar */}
+          {/* Slide controls with accessible touch targets and animated progress bar */}
           <div className="flex items-center justify-between pt-3">
-            <div className="flex items-center gap-2" role="tablist" aria-label="اسلایدهای بنر">
+            <div className="flex items-center gap-1" role="tablist" aria-label="اسلایدهای بنر">
               {slides.map((s, i) => {
                 const isActive = i === index;
                 return (
@@ -193,30 +212,34 @@ export function HeroSlider({
                     aria-selected={isActive}
                     aria-label={`اسلاید ${formatNumberFa(i + 1)}: ${s.label}`}
                     onClick={() => setIndex(i)}
-                    className={`relative h-2 rounded-full overflow-hidden transition-all duration-300 cursor-pointer ${
-                      isActive
-                        ? 'w-11 bg-neutral-300/70 dark:bg-neutral-700/70'
-                        : 'w-2.5 bg-neutral-300 dark:bg-neutral-700 hover:bg-neutral-400'
-                    }`}
+                    className="min-w-[32px] min-h-[32px] px-1 flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C81E3A]"
                   >
-                    {isActive && (
-                      <span
-                        key={`prog-${index}-${paused ? 'p' : 'r'}`}
-                        className={`block h-full w-full rounded-full ${
-                          paused ? '' : 'hero-progress-bar'
-                        }`}
-                        style={{ backgroundColor: 'var(--brand-primary)' }}
-                      />
-                    )}
+                    <span
+                      className={`relative block h-2 rounded-full overflow-hidden transition-all duration-300 ${
+                        isActive
+                          ? 'w-10 bg-neutral-300/80 dark:bg-neutral-700/80'
+                          : 'w-2.5 bg-neutral-300 dark:bg-neutral-700 hover:bg-neutral-400'
+                      }`}
+                    >
+                      {isActive && (
+                        <span
+                          key={`prog-${index}-${paused ? 'p' : 'r'}`}
+                          className={`block h-full w-full rounded-full ${
+                            paused ? '' : 'hero-progress-bar'
+                          }`}
+                          style={{ backgroundColor: 'var(--brand-primary)' }}
+                        />
+                      )}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handlePrev}
-                className="w-8 h-8 rounded-full border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-neutral-900/80 flex items-center justify-center hover:border-[#C81E3A] hover:scale-105 transition-all cursor-pointer"
+                className="w-10 h-10 rounded-full border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-neutral-900/80 flex items-center justify-center hover:border-[#C81E3A] hover:scale-105 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C81E3A]"
                 aria-label="اسلاید قبلی"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -224,7 +247,7 @@ export function HeroSlider({
               <button
                 type="button"
                 onClick={handleNext}
-                className="w-8 h-8 rounded-full border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-neutral-900/80 flex items-center justify-center hover:border-[#C81E3A] hover:scale-105 transition-all cursor-pointer"
+                className="w-10 h-10 rounded-full border border-neutral-200 dark:border-neutral-700 bg-white/80 dark:bg-neutral-900/80 flex items-center justify-center hover:border-[#C81E3A] hover:scale-105 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C81E3A]"
                 aria-label="اسلاید بعدی"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -233,14 +256,17 @@ export function HeroSlider({
           </div>
         </div>
 
-        {/* Media side with Ken Burns drift */}
-        <div className="lg:col-span-7 relative min-h-[260px] lg:min-h-[420px] bg-neutral-100 dark:bg-neutral-900 overflow-hidden">
-          <div key={`img-${active.id}`} className="w-full h-full hero-slide-enter">
-            <div className={`w-full h-full ${paused ? '' : 'hero-ken-burns'}`}>
+        {/* Media side with explicit responsive height (prevents CLS) and deferred Ken Burns drift */}
+        <div className="lg:col-span-7 relative h-[260px] sm:h-[340px] lg:h-auto lg:min-h-[420px] self-stretch bg-neutral-100 dark:bg-neutral-900 overflow-hidden">
+          <div key={`img-${active.id}`} className={`w-full h-full ${mounted && index > 0 ? 'hero-slide-enter' : ''}`}>
+            <div className={`w-full h-full ${mounted && !paused ? 'hero-ken-burns' : ''}`}>
               <SafeImage
                 src={active.image}
                 alt={active.title || siteSettings.siteName}
-                priority={index === 0}
+                priority={true}
+                width={1200}
+                height={675}
+                sizes="(max-width: 1024px) 100vw, 58vw"
                 className="w-full h-full object-cover"
               />
             </div>

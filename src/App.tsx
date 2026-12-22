@@ -83,19 +83,16 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { SafeImage } from './components/SafeImage';
 import { BrandLogo } from './components/BrandLogo';
 import { CartDrawer } from './components/CartDrawer';
-import { ProductDetailModal } from './components/ProductDetailModal';
-import { ProductComparePanel } from './components/ProductComparePanel';
-import { AiAssistantPanel } from './components/AiAssistantPanel';
-import { VendorSignupView } from './components/VendorSignupView';
-import { CustomerOrdersView } from './components/CustomerOrdersView';
 import { HeroSlider } from './components/HeroSlider';
 import { CategoryShowcase } from './components/CategoryShowcase';
 import { FaqSection } from './components/FaqSection';
 import { PortalAuthGate } from './components/PortalAuthGate';
-import { FloatingAiWidget } from './components/FloatingAiWidget';
 import { CustomSectionsRenderer } from './components/CustomSectionsRenderer';
 import { BackendAdminRecoveryGate } from './components/BackendAdminRecoveryGate';
 import { resolveCampaignTheme } from './lib/campaignThemes';
+import { searchProducts } from './lib/search';
+import { retryWithBackoff, withTimeout } from './lib/resilience';
+import { registerPublicWebMcp } from './lib/webmcp';
 import type { CSSProperties } from 'react';
 
 const ROUTE_TO_VIEW: Record<string, AppView> = {
@@ -149,6 +146,24 @@ const VendorPanel = lazyWithRetry(() =>
 );
 const SuperAdminPanel = lazyWithRetry(() =>
   import('./components/SuperAdminPanel').then((m) => ({ default: m.SuperAdminPanel }))
+);
+const AiAssistantPanel = lazyWithRetry(() =>
+  import('./components/AiAssistantPanel').then((m) => ({ default: m.AiAssistantPanel }))
+);
+const VendorSignupView = lazyWithRetry(() =>
+  import('./components/VendorSignupView').then((m) => ({ default: m.VendorSignupView }))
+);
+const CustomerOrdersView = lazyWithRetry(() =>
+  import('./components/CustomerOrdersView').then((m) => ({ default: m.CustomerOrdersView }))
+);
+const ProductDetailModal = lazyWithRetry(() =>
+  import('./components/ProductDetailModal').then((m) => ({ default: m.ProductDetailModal }))
+);
+const ProductComparePanel = lazyWithRetry(() =>
+  import('./components/ProductComparePanel').then((m) => ({ default: m.ProductComparePanel }))
+);
+const FloatingAiWidget = lazyWithRetry(() =>
+  import('./components/FloatingAiWidget').then((m) => ({ default: m.FloatingAiWidget }))
 );
 
 export function AppContent() {
@@ -386,6 +401,15 @@ export function AppContent() {
     }
   }, [hasLoadedCatalog, products.length]);
 
+  // Register safe, read-only public WebMCP tools for Agentic Browsing.
+  useEffect(() => {
+    return registerPublicWebMcp(() => ({
+      products,
+      stores,
+      siteSettings,
+    }));
+  }, [products, stores, siteSettings]);
+
   // Reset catalog pagination when filters change
   useEffect(() => {
     setVisibleCount(12);
@@ -445,57 +469,56 @@ export function AppContent() {
       return;
     }
 
-    const bootstrap = await tryIndependentBootstrap();
-    if (bootstrap?.ok && bootstrap.preferredMode === 'backend_first') {
-      if (applyBootstrapPayload(bootstrap)) return;
-    }
-
+    // Start Firestore public reads immediately in parallel with bounded timeout + retry
+    // so initial load never stalls behind an optional independent bootstrap request.
     const { fb, fsMod } = await loadFirebaseServices();
-    const { db } = fb;
+    const { db, isFirestoreOfflineError } = fb;
     const { collection, doc, getDoc, getDocs, limit, query, where } = fsMod;
 
-    let loadedAnyLive = false;
-    try {
-      const settingsSnap = await getDoc(doc(db, 'siteSettings', 'global'));
-      if (settingsSnap.exists()) {
-        const merged = { ...DEFAULT_SITE_SETTINGS, ...(settingsSnap.data() as SiteSettings) };
-        setSiteSettings(merged);
-        writeStorefrontCache({ siteSettings: merged });
-        loadedAnyLive = true;
-      }
-    } catch {
-      // fallback below
-    }
+    const shouldRetryRead = (err: unknown) => isFirestoreOfflineError(err);
 
-    try {
-      const storesSnap = await getDocs(
-        query(collection(db, 'stores'), where('status', '==', 'active'), limit(100))
-      );
-      const nextStores = storesSnap.docs.map((d) => d.data() as Store);
+    const [settingsRes, storesRes, productsRes] = await Promise.allSettled([
+      retryWithBackoff(
+        () => withTimeout(getDoc(doc(db, 'siteSettings', 'global')), 9000, 'siteSettings'),
+        { retries: 1, baseDelayMs: 400, shouldRetry: shouldRetryRead }
+      ),
+      retryWithBackoff(
+        () => withTimeout(getDocs(query(collection(db, 'stores'), where('status', '==', 'active'), limit(100))), 9000, 'stores'),
+        { retries: 1, baseDelayMs: 400, shouldRetry: shouldRetryRead }
+      ),
+      retryWithBackoff(
+        () => withTimeout(getDocs(query(collection(db, 'products'), where('status', '==', 'published'), limit(300))), 10000, 'products'),
+        { retries: 1, baseDelayMs: 450, shouldRetry: shouldRetryRead }
+      ),
+    ]);
+
+    let loadedAnyLive = false;
+    if (settingsRes.status === 'fulfilled' && settingsRes.value.exists()) {
+      const merged = { ...DEFAULT_SITE_SETTINGS, ...(settingsRes.value.data() as SiteSettings) };
+      setSiteSettings(merged);
+      writeStorefrontCache({ siteSettings: merged });
+      loadedAnyLive = true;
+    }
+    if (storesRes.status === 'fulfilled') {
+      const nextStores = storesRes.value.docs.map((d) => d.data() as Store);
       setLiveStores(nextStores);
       setHasLoadedStores(true);
       writeStorefrontCache({ stores: nextStores });
       loadedAnyLive = true;
-    } catch {
-      // fallback below
     }
-
-    try {
-      const productsSnap = await getDocs(
-        query(collection(db, 'products'), where('status', '==', 'published'), limit(300))
-      );
-      const nextProducts = productsSnap.docs.map((d) => d.data() as Product);
+    if (productsRes.status === 'fulfilled') {
+      const nextProducts = productsRes.value.docs.map((d) => d.data() as Product);
       setLiveProducts(nextProducts);
       setHasLoadedCatalog(true);
       writeStorefrontCache({ products: nextProducts });
-      // An empty result is still a successful live response, not a reason to show demo products.
       loadedAnyLive = true;
-    } catch {
-      // fallback below
     }
 
-    if (!loadedAnyLive && bootstrap?.ok) {
-      applyBootstrapPayload(bootstrap);
+    if (!loadedAnyLive) {
+      const bootstrap = await tryIndependentBootstrap();
+      if (bootstrap?.ok) {
+        applyBootstrapPayload(bootstrap);
+      }
     }
   }, []);
 
@@ -929,26 +952,18 @@ export function AppContent() {
   };
 
   const filteredProducts = useMemo(() => {
-    const q = deferredSearchQuery.trim().toLocaleLowerCase();
+    const q = deferredSearchQuery.trim();
     const minPrice = minPriceFilter.trim() ? Number(minPriceFilter) : null;
     const maxPrice = maxPriceFilter.trim() ? Number(maxPriceFilter) : null;
-    const matches = products.filter((p) => {
+    const baseFiltered = products.filter((p) => {
       if (selectedCategory !== 'همه' && p.category !== selectedCategory) return false;
       if (selectedStoreId !== 'all' && p.storeId !== selectedStoreId) return false;
       if (onlyAvailable && !isProductOrderable(p)) return false;
       if (minPrice !== null && Number.isFinite(minPrice) && p.price < minPrice) return false;
       if (maxPrice !== null && Number.isFinite(maxPrice) && p.price > maxPrice) return false;
-      if (q) {
-        return (
-          (p.title || '').toLocaleLowerCase().includes(q) ||
-          (p.storeName || '').toLocaleLowerCase().includes(q) ||
-          (p.category || '').toLocaleLowerCase().includes(q) ||
-          (p.brand || '').toLocaleLowerCase().includes(q) ||
-          (p.description || '').toLocaleLowerCase().includes(q)
-        );
-      }
       return true;
     });
+    const matches = q ? searchProducts(baseFiltered, q) : baseFiltered;
 
     const sorted = [...matches];
     if (sortBy === 'featured') {
@@ -1223,8 +1238,9 @@ export function AppContent() {
             )}
             {canUserToggleTheme && (
               <button
+                type="button"
                 onClick={toggleTheme}
-                className="p-1 text-neutral-500 hover:text-neutral-900 dark:hover:text-white cursor-pointer"
+                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white cursor-pointer"
                 aria-label="تغییر حالت تاریک و روشن"
               >
                 {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -1443,13 +1459,18 @@ export function AppContent() {
                       className="group glass-surface card-interactive product-card-enter border border-white/60 dark:border-neutral-800/80 rounded-3xl overflow-hidden flex flex-col"
                     >
                       <button
+                        type="button"
+                        aria-label={`مشاهده جزئیات ${product.title}`}
                         onClick={() => setSelectedProduct(product)}
                         className="aspect-[4/3] w-full bg-[#F4F4F6] dark:bg-neutral-900 overflow-hidden cursor-pointer text-right relative hover-sheen"
                       >
                         <SafeImage
                           src={product.imageUrl}
                           alt={product.title}
-                          priority={idx < 3}
+                          priority={idx < 2}
+                          width={480}
+                          height={360}
+                          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                           className="w-full h-full object-cover card-image-zoom"
                         />
                         {discount > 0 && (
@@ -1661,6 +1682,9 @@ export function AppContent() {
                     <SafeImage
                       src={siteSettings.secondaryBannerUrl}
                       alt="همکاری فروشندگان"
+                      width={640}
+                      height={420}
+                      sizes="(max-width: 1024px) 100vw, 42vw"
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -1764,6 +1788,9 @@ export function AppContent() {
                       <SafeImage
                         src={s.bannerUrl || s.logoUrl}
                         alt={s.name}
+                        width={640}
+                        height={360}
+                        sizes="(max-width: 768px) 100vw, 33vw"
                         className="w-full h-full object-cover card-image-zoom"
                       />
                     </div>
@@ -1800,22 +1827,26 @@ export function AppContent() {
         )}
 
         {view === 'ai' && (
-          <AiAssistantPanel
-            products={products}
-            siteSettings={siteSettings}
-            integrationConfig={integrationConfig}
-          />
+          <Suspense fallback={<div className="max-w-4xl mx-auto px-6 py-16 text-center text-sm text-neutral-500">در حال بارگذاری دستیار هوشمند...</div>}>
+            <AiAssistantPanel
+              products={products}
+              siteSettings={siteSettings}
+              integrationConfig={integrationConfig}
+            />
+          </Suspense>
         )}
 
         {view === 'sell' && (
           siteSettings.vendorSignupEnabled !== false ? (
-            <VendorSignupView
-              user={user}
-              onRequireLogin={() => void handleLogin()}
-              siteSettings={siteSettings}
-              integrationConfig={integrationConfig}
-              onOpenVendorPanel={() => setView('vendor')}
-            />
+            <Suspense fallback={<div className="max-w-4xl mx-auto px-6 py-16 text-center text-sm text-neutral-500">در حال بارگذاری فرم فروشندگان...</div>}>
+              <VendorSignupView
+                user={user}
+                onRequireLogin={() => void handleLogin()}
+                siteSettings={siteSettings}
+                integrationConfig={integrationConfig}
+                onOpenVendorPanel={() => setView('vendor')}
+              />
+            </Suspense>
           ) : (
             <div className="max-w-2xl mx-auto px-6 py-16 text-center space-y-3">
               <StoreIcon className="w-10 h-10 mx-auto text-neutral-400" />
@@ -1829,12 +1860,14 @@ export function AppContent() {
 
         {view === 'orders' && (
           user ? (
-            <CustomerOrdersView
-              orders={orders}
-              onOrderUpdated={(orderId, status) =>
-                setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)))
-              }
-            />
+            <Suspense fallback={<div className="max-w-4xl mx-auto px-6 py-16 text-center text-sm text-neutral-500">در حال بارگذاری سفارش‌ها...</div>}>
+              <CustomerOrdersView
+                orders={orders}
+                onOrderUpdated={(orderId, status) =>
+                  setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)))
+                }
+              />
+            </Suspense>
           ) : (
             <div className="max-w-2xl mx-auto px-6 py-16 text-center space-y-4">
               <ShoppingBag className="w-10 h-10 mx-auto text-neutral-400" />
@@ -2133,30 +2166,38 @@ export function AppContent() {
         onOrderCreated={(newOrder) => setOrders((prev) => [newOrder, ...prev])}
       />
 
-      <ProductDetailModal
-        product={selectedProduct}
-        campaigns={siteSettings.campaigns || []}
-        onClose={() => setSelectedProduct(null)}
-        onAddToCart={addToCart}
-      />
+      {selectedProduct && (
+        <Suspense fallback={null}>
+          <ProductDetailModal
+            product={selectedProduct}
+            campaigns={siteSettings.campaigns || []}
+            onClose={() => setSelectedProduct(null)}
+            onAddToCart={addToCart}
+          />
+        </Suspense>
+      )}
 
       {compareOpen && (
-        <ProductComparePanel
-          products={compareProducts}
-          campaigns={siteSettings.campaigns || []}
-          onRemove={(id) => setCompareProducts((prev) => prev.filter((item) => item.id !== id))}
-          onClear={() => setCompareProducts([])}
-          onClose={() => setCompareOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <ProductComparePanel
+            products={compareProducts}
+            campaigns={siteSettings.campaigns || []}
+            onRemove={(id) => setCompareProducts((prev) => prev.filter((item) => item.id !== id))}
+            onClear={() => setCompareProducts([])}
+            onClose={() => setCompareOpen(false)}
+          />
+        </Suspense>
       )}
 
       {view !== 'ai' && view !== 'admin' && view !== 'vendor' && (
-        <FloatingAiWidget
-          products={products}
-          siteSettings={siteSettings}
-          integrationConfig={integrationConfig}
-          onExpandFullPage={() => setView('ai')}
-        />
+        <Suspense fallback={null}>
+          <FloatingAiWidget
+            products={products}
+            siteSettings={siteSettings}
+            integrationConfig={integrationConfig}
+            onExpandFullPage={() => setView('ai')}
+          />
+        </Suspense>
       )}
 
       {toastMessage && (

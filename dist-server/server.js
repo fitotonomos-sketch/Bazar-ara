@@ -975,7 +975,9 @@ app.use((req, res, next) => {
   if (p.startsWith("/sistanwolf") || p.startsWith("/frooshandeghan")) {
     res.setHeader("X-Robots-Tag", "noindex, nofollow");
   }
-  if (p.startsWith("/src/assets/images/") || p === "/og-preview.jpg" || p === "/icon.svg") {
+  if (p.startsWith("/assets/")) {
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  } else if (p.startsWith("/images/") || p.startsWith("/src/assets/images/") || p === "/og-preview.jpg" || p === "/icon.svg") {
     res.setHeader("Cache-Control", "public, max-age=604800, stale-while-revalidate=86400");
   }
   next();
@@ -1049,7 +1051,7 @@ var getGeminiClient = (apiKeyOverride) => {
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { "User-Agent": "BazarAra-Bot/1.0" } }
+    httpOptions: { headers: { "User-Agent": "aistudio-build" } }
   });
 };
 var rateBuckets = /* @__PURE__ */ new Map();
@@ -1238,6 +1240,56 @@ async function callOpenAiCompatible(baseUrl, apiKey, model, systemPrompt, inputT
   }
   return data.choices?.[0]?.message?.content?.trim() || "";
 }
+function extractUpstreamErrorMessage(err) {
+  if (!err || typeof err !== "object") {
+    return "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u0633\u0631\u0648\u06CC\u0633 \u0647\u0648\u0634 \u0645\u0635\u0646\u0648\u0639\u06CC";
+  }
+  const e = err;
+  let statusCode = Number(e.statusCode || e.status || 0);
+  let apiStatus = "";
+  let apiReason = "";
+  let apiMessage = "";
+  if (typeof e.body === "string" && e.body.trim()) {
+    try {
+      const parsed = JSON.parse(e.body);
+      const root = Array.isArray(parsed) ? parsed[0] : parsed;
+      const inner = root?.error;
+      if (inner) {
+        if (inner.code) statusCode = Number(inner.code) || statusCode;
+        if (inner.status) apiStatus = String(inner.status);
+        if (inner.message) apiMessage = String(inner.message);
+        const reasonItem = Array.isArray(inner.details) ? inner.details.find((d) => d && typeof d.reason === "string") : void 0;
+        if (reasonItem?.reason) apiReason = reasonItem.reason;
+      }
+    } catch {
+    }
+  }
+  const rawMsg = apiMessage || (typeof e.message === "string" ? e.message : "");
+  const safeMsg = rawMsg.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").replace(/sk-[0-9A-Za-z_-]{16,}/g, "[REDACTED]").slice(0, 260);
+  const tag = apiReason || apiStatus || (statusCode ? `HTTP ${statusCode}` : "");
+  if (apiReason === "API_KEY_INVALID" || /api key not valid|api_key_invalid/i.test(safeMsg)) {
+    return "\u06A9\u0644\u06CC\u062F API \u0633\u0631\u0648\u06CC\u0633 \u0647\u0648\u0634 \u0645\u0635\u0646\u0648\u0639\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u062F\u0631 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0633\u0631\u0648\u06CC\u0633 (Settings > Secrets) \u06CC\u0627 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631 \u0627\u0635\u0644\u06CC \u06A9\u0644\u06CC\u062F \u0645\u0639\u062A\u0628\u0631 Gemini \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u06A9\u0646\u06CC\u062F.";
+  }
+  if (apiStatus === "PERMISSION_DENIED" || statusCode === 403) {
+    return "\u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0647 \u0633\u0631\u0648\u06CC\u0633 Gemini \u0631\u062F \u0634\u062F (\u06A9\u062F \u06F4\u06F0\u06F3). \u0644\u0637\u0641\u0627\u064B \u0648\u0636\u0639\u06CC\u062A \u0641\u0639\u0627\u0644 \u0628\u0648\u062F\u0646 \u06A9\u0644\u06CC\u062F API \u0631\u0627 \u062F\u0631 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A (Settings > Secrets) \u0628\u0631\u0631\u0633\u06CC \u06A9\u0646\u06CC\u062F.";
+  }
+  if (apiStatus === "RESOURCE_EXHAUSTED" || statusCode === 429) {
+    return "\u0633\u0647\u0645\u06CC\u0647 \u06CC\u0627 \u0645\u062D\u062F\u0648\u062F\u06CC\u062A \u0646\u0631\u062E \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0633\u0631\u0648\u06CC\u0633 \u0647\u0648\u0634 \u0645\u0635\u0646\u0648\u0639\u06CC \u062A\u0645\u0627\u0645 \u0634\u062F\u0647 \u0627\u0633\u062A. \u0686\u0646\u062F \u0644\u062D\u0638\u0647 \u0628\u0639\u062F \u062F\u0648\u0628\u0627\u0631\u0647 \u062A\u0644\u0627\u0634 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u0633\u0637\u062D \u06A9\u0644\u06CC\u062F API \u0631\u0627 \u0627\u0631\u062A\u0642\u0627 \u062F\u0647\u06CC\u062F.";
+  }
+  if (apiStatus === "NOT_FOUND" || statusCode === 404) {
+    return "\u0645\u062F\u0644 \u0647\u0648\u0634 \u0645\u0635\u0646\u0648\u0639\u06CC \u0627\u0646\u062A\u062E\u0627\u0628\u200C\u0634\u062F\u0647 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u062F\u0631 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631 \u0645\u062F\u0644 \u0631\u0627 \u0631\u0648\u06CC gemini-helium \u06CC\u0627 gemini-3.5-flash-lite \u0642\u0631\u0627\u0631 \u062F\u0647\u06CC\u062F.";
+  }
+  if (apiStatus === "FAILED_PRECONDITION" || /user location is not supported/i.test(safeMsg)) {
+    return "\u0633\u0631\u0648\u06CC\u0633 Gemini \u062F\u0631 \u0645\u0648\u0642\u0639\u06CC\u062A \u062C\u063A\u0631\u0627\u0641\u06CC\u0627\u06CC\u06CC \u06CC\u0627 \u0634\u0631\u0627\u06CC\u0637 \u0641\u0639\u0644\u06CC \u0633\u0631\u0648\u0631 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A (FAILED_PRECONDITION). \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u0627\u0631\u0627\u0626\u0647\u200C\u062F\u0647\u0646\u062F\u0647 \u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646 \u0645\u062B\u0644 OpenRouter \u062F\u0631 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646\u06CC\u062F.";
+  }
+  if (safeMsg && !safeMsg.includes('{"httpMeta"')) {
+    return tag ? `${safeMsg} (${tag})` : safeMsg;
+  }
+  if (apiMessage) {
+    return tag ? `${apiMessage.slice(0, 220)} (${tag})` : apiMessage.slice(0, 220);
+  }
+  return tag ? `\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u0633\u0631\u0648\u06CC\u0633 \u0647\u0648\u0634 \u0645\u0635\u0646\u0648\u0639\u06CC (${tag}). \u0644\u0637\u0641\u0627\u064B \u0645\u062F\u0644 \u0648 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u06A9\u0644\u06CC\u062F API \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u06A9\u0646\u06CC\u062F.` : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u0633\u0631\u0648\u06CC\u0633 \u0647\u0648\u0634 \u0645\u0635\u0646\u0648\u0639\u06CC";
+}
 async function callGemini(modelInput, systemPrompt, inputText, expectJson, apiKeyOverride) {
   const ai = getGeminiClient(apiKeyOverride);
   if (!ai) {
@@ -1246,11 +1298,12 @@ async function callGemini(modelInput, systemPrompt, inputText, expectJson, apiKe
     );
   }
   const model = modelInput && ALLOWED_GEMINI_MODELS.has(modelInput) ? modelInput : "gemini-helium";
+  const cleanSystem = systemPrompt.trim();
   if (expectJson) {
     const interaction2 = await ai.interactions.create({
       model,
       input: inputText,
-      system_instruction: systemPrompt,
+      ...cleanSystem ? { system_instruction: cleanSystem } : {},
       store: false,
       response_format: {
         type: "text",
@@ -1273,7 +1326,7 @@ async function callGemini(modelInput, systemPrompt, inputText, expectJson, apiKe
   const interaction = await ai.interactions.create({
     model,
     input: inputText,
-    system_instruction: systemPrompt,
+    ...cleanSystem ? { system_instruction: cleanSystem } : {},
     store: false
   });
   return interaction.output_text?.trim() || "";
@@ -1402,9 +1455,17 @@ app.get("/api/backend/public/bootstrap", async (_req, res) => {
     res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
     res.json(payload);
   } catch (err) {
-    res.status(503).json({
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.status(200).json({
       ok: false,
-      error: err instanceof Error ? err.message : "\u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 \u0645\u0633\u062A\u0642\u0644 \u0645\u0648\u0642\u062A\u0627\u064B \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A."
+      configured: false,
+      driver: "none",
+      preferredMode: "auto",
+      siteSettings: null,
+      stores: [],
+      products: [],
+      reason: err instanceof Error ? err.message : "\u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 \u0645\u0633\u062A\u0642\u0644 \u067E\u06CC\u06A9\u0631\u0628\u0646\u062F\u06CC \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.",
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     });
   }
 });
@@ -1738,7 +1799,8 @@ ${prompt}` : prompt;
     res.json({ mode, provider: usedProvider, text });
   } catch (err) {
     const status = err?.status;
-    const message = err instanceof Error ? err.message : "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u0633\u0631\u0648\u06CC\u0633 \u0647\u0648\u0634 \u0645\u0635\u0646\u0648\u0639\u06CC";
+    const message = extractUpstreamErrorMessage(err);
+    console.error("[AI assistant error]", status || "", message);
     res.status(status === 503 ? 503 : 502).json({ error: message });
   }
 });
@@ -1976,7 +2038,9 @@ app.post("/api/ai/test", async (req, res) => {
     }
     res.json({ ok: true, message: `\u0627\u062A\u0635\u0627\u0644 \u0628\u0647 ${provider} \u0645\u0648\u0641\u0642 \u0628\u0648\u062F. \u067E\u0627\u0633\u062E: ${text.slice(0, 60)}` });
   } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : "\u0627\u062A\u0635\u0627\u0644 \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F." });
+    const message = extractUpstreamErrorMessage(err);
+    console.error("[AI test error]", message);
+    res.status(502).json({ error: message });
   }
 });
 app.post("/api/integrations/telegram/send", async (req, res) => {
@@ -2213,52 +2277,62 @@ async function readLiveSeoCatalog() {
   return liveSeoCatalogPending;
 }
 function buildLlmsContent(origin, full, live) {
+  const safeOrigin = origin || "";
+  const abs = (p) => safeOrigin ? `${safeOrigin}${p}` : p;
   const siteName = plainText(live.settings.siteName || "\u0628\u0627\u0632\u0627\u0631\u0622\u0631\u0627", 80);
   const tagline = plainText(live.settings.siteTagline || "\u0628\u0627\u0632\u0627\u0631 \u0622\u0646\u0644\u0627\u06CC\u0646 \u0686\u0646\u062F\u0641\u0631\u0648\u0634\u0646\u062F\u06AF\u06CC \u0641\u0627\u0631\u0633\u06CC", 180);
-  const catLines = live.categories.map((cat) => `- ${cat}: ${origin}/?category=${encodeURIComponent(cat)}`);
-  const productLines = live.products.slice(0, full ? 200 : 40).map((product) => {
+  const freeShip = Number(live.settings.freeShippingThreshold ?? 15e5);
+  const freeShipText = freeShip > 0 ? `\u0627\u0631\u0633\u0627\u0644 \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u0633\u0641\u0627\u0631\u0634\u200C\u0647\u0627\u06CC \u0628\u0627\u0644\u0627\u06CC ${freeShip.toLocaleString("fa-IR")} \u062A\u0648\u0645\u0627\u0646.` : "\u0647\u0632\u06CC\u0646\u0647 \u0627\u0631\u0633\u0627\u0644 \u062F\u0631 \u0645\u0631\u062D\u0644\u0647 \u062A\u0633\u0648\u06CC\u0647 \u062D\u0633\u0627\u0628 \u0645\u062D\u0627\u0633\u0628\u0647 \u0648 \u0646\u0645\u0627\u06CC\u0634 \u062F\u0627\u062F\u0647 \u0645\u06CC\u200C\u0634\u0648\u062F.";
+  const catLines = live.categories.map(
+    (cat) => `- [${cat}](${abs(`/?category=${encodeURIComponent(cat)}`)})`
+  );
+  const productLines = live.products.slice(0, full ? 200 : 30).map((product) => {
     const title = plainText(product.title || product.id, 120);
     const currentPrice = product.price !== void 0 ? liveProductPricing(product, live.settings).finalPrice : void 0;
     const details = [product.brand, product.category, currentPrice ? `${currentPrice.toLocaleString("fa-IR")} \u062A\u0648\u0645\u0627\u0646` : void 0].filter(Boolean).map((item) => plainText(item, 80)).join(" \xB7 ");
-    return `- ${title}${details ? ` (${details})` : ""}: ${origin}/?product=${encodeURIComponent(product.id)}`;
+    return `- [${title}](${abs(`/?product=${encodeURIComponent(product.id)}`)})${details ? `: ${details}` : ""}`;
   });
   const storeLines = live.stores.slice(0, full ? 100 : 20).map((store) => {
-    const label = [store.name, store.city].filter(Boolean).map((item) => plainText(item, 80)).join(" \u2014 ");
-    return label ? `- ${label}` : "";
+    const name = plainText(store.name || store.id || "", 80);
+    const city = store.city ? ` (${plainText(store.city, 40)})` : "";
+    return name ? `- [${name}](${abs("/stores")})${city}` : "";
   }).filter(Boolean);
-  const summary = `# ${siteName} (BazarAra)
-
-> ${tagline}. \u0627\u06CC\u0646 \u0641\u0627\u06CC\u0644 \u0631\u0627\u0647\u0646\u0645\u0627\u06CC \u0645\u062A\u0646\u06CC\u0650 \u0645\u062D\u062A\u0648\u0627\u06CC \u0639\u0645\u0648\u0645\u06CC \u0648 \u0642\u0627\u0628\u0644\u200C\u0645\u0634\u0627\u0647\u062F\u0647\u0654 \u0648\u0628\u200C\u0633\u0627\u06CC\u062A \u0627\u0633\u062A\u061B \u0641\u0647\u0631\u0633\u062A\u200C\u0647\u0627 \u0627\u0632 \u062F\u0627\u062F\u0647\u200C\u0647\u0627\u06CC \u0645\u0646\u062A\u0634\u0631\u0634\u062F\u0647\u0654 \u0641\u0639\u0644\u06CC \u0633\u0627\u062E\u062A\u0647 \u0645\u06CC\u200C\u0634\u0648\u0646\u062F.
-
-## Main URLs
-- Home & Catalog: ${origin}/
-- Stores: ${origin}/stores
-- Become a Seller: ${origin}/sell
-- AI Shopping Advisor: ${origin}/ai
-- Sitemap: ${origin}/sitemap.xml
-
-## Categories
-${catLines.length ? catLines.join("\n") : "- \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u062F\u0633\u062A\u0647\u200C\u0628\u0646\u062F\u06CC \u0639\u0645\u0648\u0645\u06CC \u062B\u0628\u062A\u200C\u0634\u062F\u0647\u200C\u0627\u06CC \u0628\u0631\u0627\u06CC \u0646\u0645\u0627\u06CC\u0634 \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0631\u062F."}
-
-## Published Products
-${productLines.length ? productLines.join("\n") : "- \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u0645\u062D\u0635\u0648\u0644 \u0645\u0646\u062A\u0634\u0631\u0634\u062F\u0647\u200C\u0627\u06CC \u0628\u0631\u0627\u06CC \u0641\u0647\u0631\u0633\u062A\u200C\u06A9\u0631\u062F\u0646 \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0631\u062F."}
-
-## Public Storefront Capabilities
-- \u06A9\u0627\u062A\u0627\u0644\u0648\u06AF \u0639\u0645\u0648\u0645\u06CC \u0645\u062D\u0635\u0648\u0644\u0627\u062A \u0645\u0646\u062A\u0634\u0631\u0634\u062F\u0647 \u0648 \u0635\u0641\u062D\u0627\u062A \u0645\u0639\u0631\u0641\u06CC \u0641\u0631\u0648\u0634\u06AF\u0627\u0647\u200C\u0647\u0627.
-- \u062C\u0633\u062A\u062C\u0648 \u0648 \u0641\u06CC\u0644\u062A\u0631 \u06A9\u0627\u062A\u0627\u0644\u0648\u06AF\u060C \u0645\u0634\u0627\u0647\u062F\u0647 \u0645\u0634\u062E\u0635\u0627\u062A \u0648 \u0645\u0642\u0627\u06CC\u0633\u0647 \u0645\u062D\u0635\u0648\u0644\u0627\u062A.
-- \u062F\u0633\u062A\u06CC\u0627\u0631 \u062E\u0631\u06CC\u062F \u0647\u0648\u0634\u0645\u0646\u062F \u062F\u0631 \u0635\u0648\u0631\u062A \u0641\u0639\u0627\u0644\u200C\u0628\u0648\u062F\u0646 \u0645\u0627\u0698\u0648\u0644 \u0645\u0631\u0628\u0648\u0637\u0647.
-- \u062B\u0628\u062A \u0633\u0641\u0627\u0631\u0634 \u0648 \u067E\u06CC\u06AF\u06CC\u0631\u06CC \u0628\u0631 \u0627\u0633\u0627\u0633 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0641\u0639\u0627\u0644 \u0641\u0631\u0648\u0634\u06AF\u0627\u0647.
-`;
+  const summary = [
+    `# ${siteName} (BazarAra)`,
+    "",
+    `> ${tagline}. \u0628\u0627\u0632\u0627\u0631\u0622\u0631\u0627 \u06CC\u06A9 \u0628\u0627\u0632\u0627\u0631 \u0622\u0646\u0644\u0627\u06CC\u0646 \u0686\u0646\u062F\u0641\u0631\u0648\u0634\u0646\u062F\u06AF\u06CC \u0641\u0627\u0631\u0633\u06CC \u0628\u0627 \u0641\u0631\u0648\u0634\u06AF\u0627\u0647\u200C\u0647\u0627\u06CC \u0645\u0639\u062A\u0628\u0631\u060C \u0645\u0642\u0627\u06CC\u0633\u0647 \u0642\u06CC\u0645\u062A \u0648 \u0645\u0634\u062E\u0635\u0627\u062A\u060C \u067E\u0631\u062F\u0627\u062E\u062A \u0648 \u067E\u06CC\u06AF\u06CC\u0631\u06CC \u0633\u0641\u0627\u0631\u0634 \u0648 \u062F\u0633\u062A\u06CC\u0627\u0631 \u062E\u0631\u06CC\u062F \u0647\u0648\u0634\u0645\u0646\u062F \u0627\u0633\u062A.`,
+    "",
+    "## Main Pages",
+    `- [\u0635\u0641\u062D\u0647 \u0627\u0635\u0644\u06CC \u0648 \u06A9\u0627\u062A\u0627\u0644\u0648\u06AF \u0645\u062D\u0635\u0648\u0644\u0627\u062A](${abs("/")}): \u0645\u0631\u0648\u0631 \u0645\u062D\u0635\u0648\u0644\u0627\u062A \u0645\u0646\u062A\u0634\u0631\u0634\u062F\u0647\u060C \u062C\u0633\u062A\u062C\u0648 \u0648 \u0641\u06CC\u0644\u062A\u0631 \u067E\u06CC\u0634\u0631\u0641\u062A\u0647`,
+    `- [\u0641\u0631\u0648\u0634\u06AF\u0627\u0647\u200C\u0647\u0627\u06CC \u0641\u0639\u0627\u0644](${abs("/stores")}): \u0641\u0647\u0631\u0633\u062A \u0641\u0631\u0648\u0634\u06AF\u0627\u0647\u200C\u0647\u0627\u06CC \u062A\u0627\u06CC\u06CC\u062F\u0634\u062F\u0647 \u0648 \u0645\u0634\u062E\u0635\u0627\u062A \u0647\u0631 \u063A\u0631\u0641\u0647`,
+    `- [\u062B\u0628\u062A\u200C\u0646\u0627\u0645 \u0641\u0631\u0648\u0634\u0646\u062F\u06AF\u0627\u0646](${abs("/sell")}): \u0631\u0627\u0647\u0646\u0645\u0627 \u0648 \u0641\u0631\u0645 \u062F\u0631\u062E\u0648\u0627\u0633\u062A \u0647\u0645\u06A9\u0627\u0631\u06CC \u0628\u0631\u0627\u06CC \u0641\u0631\u0648\u0634\u0646\u062F\u06AF\u0627\u0646`,
+    `- [\u062F\u0633\u062A\u06CC\u0627\u0631 \u062E\u0631\u06CC\u062F \u0647\u0648\u0634\u0645\u0646\u062F](${abs("/ai")}): \u0645\u0634\u0627\u0648\u0631\u0647 \u062E\u0631\u06CC\u062F \u0648 \u0645\u0642\u0627\u06CC\u0633\u0647 \u06A9\u0627\u0644\u0627\u0647\u0627 \u0628\u0631 \u0627\u0633\u0627\u0633 \u0628\u0648\u062F\u062C\u0647 \u0648 \u0646\u06CC\u0627\u0632`,
+    `- [\u0646\u0642\u0634\u0647 \u0633\u0627\u06CC\u062A XML](${abs("/sitemap.xml")}): \u0641\u0647\u0631\u0633\u062A \u0631\u0633\u0645\u06CC \u0635\u0641\u062D\u0627\u062A \u0639\u0645\u0648\u0645\u06CC \u0628\u0631\u0627\u06CC \u0645\u0648\u062A\u0648\u0631\u0647\u0627\u06CC \u062C\u0633\u062A\u062C\u0648`,
+    `- [\u0646\u0633\u062E\u0647 \u06A9\u0627\u0645\u0644 \u0631\u0627\u0647\u0646\u0645\u0627](${abs("/llms-full.txt")}): \u0641\u0647\u0631\u0633\u062A \u06AF\u0633\u062A\u0631\u062F\u0647\u200C\u062A\u0631 \u0645\u062D\u0635\u0648\u0644\u0627\u062A \u0648 \u0641\u0631\u0648\u0634\u06AF\u0627\u0647\u200C\u0647\u0627`,
+    "",
+    "## Shipping, Returns & Public Policies",
+    `- \u0627\u0631\u0633\u0627\u0644 \u0648 \u062A\u062D\u0648\u06CC\u0644: ${freeShipText} \u0627\u0631\u0633\u0627\u0644 \u0628\u0647 \u0633\u0631\u0627\u0633\u0631 \u0627\u06CC\u0631\u0627\u0646 \u0627\u0646\u062C\u0627\u0645 \u0645\u06CC\u200C\u0634\u0648\u062F.`,
+    "- \u0628\u0627\u0632\u06AF\u0634\u062A \u06A9\u0627\u0644\u0627 \u0648 \u0627\u0635\u0627\u0644\u062A: \u0628\u0631\u0631\u0633\u06CC \u0648\u0636\u0639\u06CC\u062A \u06A9\u0627\u0644\u0627\u060C \u0634\u0631\u0627\u06CC\u0637 \u0627\u0635\u0627\u0644\u062A \u0648 \u0627\u0645\u06A9\u0627\u0646 \u067E\u06CC\u06AF\u06CC\u0631\u06CC \u0633\u0641\u0627\u0631\u0634 \u0628\u0631 \u0627\u0633\u0627\u0633 \u0642\u0648\u0627\u0646\u06CC\u0646 \u0647\u0631 \u0641\u0631\u0648\u0634\u06AF\u0627\u0647 \u0648 \u067E\u0644\u062A\u0641\u0631\u0645 \u0627\u0646\u062C\u0627\u0645 \u0645\u06CC\u200C\u0634\u0648\u062F.",
+    "- \u062D\u0631\u06CC\u0645 \u062E\u0635\u0648\u0635\u06CC \u0648 \u062F\u0633\u062A\u0631\u0633\u06CC: \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u062D\u0633\u0627\u0628\u200C\u0647\u0627\u06CC \u06A9\u0627\u0631\u0628\u0631\u06CC\u060C \u0633\u0641\u0627\u0631\u0634\u200C\u0647\u0627\u06CC \u062E\u0635\u0648\u0635\u06CC \u0648 \u067E\u0646\u0644\u200C\u0647\u0627\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A\u06CC \u0639\u0645\u0648\u0645\u06CC \u0646\u06CC\u0633\u062A\u0646\u062F.",
+    "",
+    "## Categories",
+    ...catLines.length ? catLines : [`- [\u0645\u0634\u0627\u0647\u062F\u0647 \u0647\u0645\u0647 \u0645\u062D\u0635\u0648\u0644\u0627\u062A](${abs("/")})`],
+    "",
+    "## Published Products",
+    ...productLines.length ? productLines : [`- [\u0645\u0634\u0627\u0647\u062F\u0647 \u06A9\u0627\u062A\u0627\u0644\u0648\u06AF \u0632\u0646\u062F\u0647 \u0645\u062D\u0635\u0648\u0644\u0627\u062A](${abs("/")})`],
+    ""
+  ].join("\n");
   if (!full) return summary;
-  return `${summary}
-## Active Stores
-${storeLines.length ? storeLines.join("\n") : "- \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0639\u0645\u0648\u0645\u06CC \u0641\u0631\u0648\u0634\u06AF\u0627\u0647\u200C\u0647\u0627 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A."}
-
-## Content Accuracy
-- \u0645\u062D\u0635\u0648\u0644\u0627\u062A \u0648 \u062F\u0633\u062A\u0647\u200C\u0647\u0627 \u0627\u0632 \u06A9\u0627\u062A\u0627\u0644\u0648\u06AF \u0639\u0645\u0648\u0645\u06CC\u0650 \u0645\u0646\u062A\u0634\u0631\u0634\u062F\u0647 \u0627\u0633\u062A\u062E\u0631\u0627\u062C \u0645\u06CC\u200C\u0634\u0648\u0646\u062F.
-- \u0645\u0648\u062C\u0648\u062F\u06CC\u060C \u0642\u06CC\u0645\u062A\u060C \u062A\u062E\u0641\u06CC\u0641 \u0648 \u0648\u0636\u0639\u06CC\u062A \u0627\u0631\u0633\u0627\u0644 \u0645\u0645\u06A9\u0646 \u0627\u0633\u062A \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0646\u0646\u062F\u061B \u067E\u06CC\u0634 \u0627\u0632 \u062E\u0631\u06CC\u062F\u060C \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0635\u0641\u062D\u0647\u0654 \u0645\u062D\u0635\u0648\u0644 \u0648 \u0633\u0628\u062F \u062E\u0631\u06CC\u062F \u0645\u0644\u0627\u06A9 \u0627\u0633\u062A.
-- \u0622\u0645\u0627\u0631 \u0641\u0631\u0648\u0634\u060C \u0627\u0645\u062A\u06CC\u0627\u0632\u0647\u0627 \u0648 \u062A\u0636\u0645\u06CC\u0646\u200C\u0647\u0627\u06CC \u062A\u062C\u0627\u0631\u06CC \u0641\u0642\u0637 \u062F\u0631 \u0635\u0648\u0631\u062A \u0627\u0646\u062A\u0634\u0627\u0631 \u062F\u0627\u062F\u0647\u0654 \u0645\u0639\u062A\u0628\u0631 \u0648 \u0642\u0627\u0628\u0644\u200C\u0631\u0627\u0633\u062A\u06CC\u200C\u0622\u0632\u0645\u0627\u06CC\u06CC \u0628\u0627\u06CC\u062F \u06AF\u0632\u0627\u0631\u0634 \u0634\u0648\u0646\u062F.
-`;
+  return [
+    summary,
+    "## Active Stores",
+    ...storeLines.length ? storeLines : [`- [\u0645\u0634\u0627\u0647\u062F\u0647 \u0641\u0631\u0648\u0634\u06AF\u0627\u0647\u200C\u0647\u0627\u06CC \u0641\u0639\u0627\u0644](${abs("/stores")})`],
+    "",
+    "## Content Accuracy",
+    "- \u0642\u06CC\u0645\u062A\u060C \u0645\u0648\u062C\u0648\u062F\u06CC\u060C \u062A\u062E\u0641\u06CC\u0641 \u0648 \u0648\u0636\u0639\u06CC\u062A \u0627\u0631\u0633\u0627\u0644 \u0645\u0645\u06A9\u0646 \u0627\u0633\u062A \u062F\u0631 \u0647\u0631 \u0644\u062D\u0638\u0647 \u062A\u063A\u06CC\u06CC\u0631 \u06A9\u0646\u0646\u062F\u061B \u067E\u06CC\u0634 \u0627\u0632 \u062E\u0631\u06CC\u062F\u060C \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0635\u0641\u062D\u0647\u0654 \u0645\u062D\u0635\u0648\u0644 \u0648 \u0633\u0628\u062F \u062E\u0631\u06CC\u062F \u0645\u0644\u0627\u06A9 \u0627\u0633\u062A.",
+    "- \u0627\u0645\u062A\u06CC\u0627\u0632\u0647\u0627\u060C \u0641\u0631\u0648\u0634 \u0648 \u062A\u0636\u0645\u06CC\u0646\u200C\u0647\u0627\u06CC \u062A\u062C\u0627\u0631\u06CC \u0641\u0642\u0637 \u0628\u0631 \u0627\u0633\u0627\u0633 \u062F\u0627\u062F\u0647\u200C\u0647\u0627\u06CC \u0645\u0639\u062A\u0628\u0631 \u0648 \u0642\u0627\u0628\u0644\u200C\u0631\u0627\u0633\u062A\u06CC\u200C\u0622\u0632\u0645\u0627\u06CC\u06CC \u0645\u0646\u062A\u0634\u0631 \u0645\u06CC\u200C\u0634\u0648\u0646\u062F.",
+    ""
+  ].join("\n");
 }
 app.get("/robots.txt", (req, res) => {
   const origin = getRequestOrigin(req);
@@ -2267,7 +2341,8 @@ app.get("/robots.txt", (req, res) => {
 Allow: /
 Disallow: /api/
 Disallow: /sistanwolf
-Disallow: /frooshandeghan`).join("\n\n");
+Disallow: /frooshandeghan
+Disallow: /orders`).join("\n\n");
   res.type("text/plain; charset=utf-8");
   res.send(`User-agent: *
 Allow: /
@@ -2279,7 +2354,6 @@ Disallow: /orders
 ${aiRules}
 
 ${origin ? `Sitemap: ${origin}/sitemap.xml
-LLMS: ${origin}/llms.txt
 ` : ""}`);
 });
 app.get("/llms.txt", async (req, res) => {

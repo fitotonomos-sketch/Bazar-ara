@@ -1,0 +1,8 @@
+{
+  "name": "بازارآرا — بازار چندفروشندگی آنلاین و هوشمند",
+  "description": "خرید آنلاین از بهترین فروشگاه‌های معتبر در بازارآرا با تضمین اصالت کالا، مقایسه فروشندگان، پرداخت امن، ارسال سریع و مشاوره هوشمند.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

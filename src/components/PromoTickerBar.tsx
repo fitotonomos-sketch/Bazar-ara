@@ -145,9 +145,9 @@ export function PromoTickerBar({
           type="button"
           onClick={() => setDismissed(true)}
           aria-label="بستن نوار اعلان ویژه"
-          className="shrink-0 p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+          className="shrink-0 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-neutral-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
     </div>

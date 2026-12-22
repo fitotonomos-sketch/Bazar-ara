@@ -294,6 +294,9 @@ function CustomSectionCard({
               <SafeImage
                 src={section.bannerUrl}
                 alt={section.title}
+                width={1200}
+                height={320}
+                sizes="(max-width: 1280px) 100vw, 1200px"
                 className="w-full h-full object-cover card-image-zoom"
               />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent" />
@@ -334,6 +337,9 @@ function CustomSectionCard({
                     <SafeImage
                       src={product.imageUrl}
                       alt={product.title}
+                      width={400}
+                      height={300}
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 33vw, 20vw"
                       className="w-full h-full object-cover card-image-zoom"
                     />
                     {discount > 0 && (

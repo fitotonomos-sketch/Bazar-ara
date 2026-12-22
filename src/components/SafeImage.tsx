@@ -8,6 +8,9 @@ interface SafeImageProps {
   className?: string;
   fallbackLabel?: string;
   priority?: boolean;
+  width?: number;
+  height?: number;
+  sizes?: string;
 }
 
 export function SafeImage({
@@ -16,6 +19,9 @@ export function SafeImage({
   className = '',
   fallbackLabel,
   priority = false,
+  width,
+  height,
+  sizes,
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(priority);
@@ -42,15 +48,16 @@ export function SafeImage({
     <img
       src={src}
       alt={alt}
+      width={width}
+      height={height}
+      sizes={sizes}
       referrerPolicy="no-referrer"
       loading={priority ? 'eager' : 'lazy'}
       fetchPriority={priority ? 'high' : 'auto'}
-      decoding="async"
+      decoding={priority ? 'sync' : 'async'}
       onLoad={() => setLoaded(true)}
       onError={() => setFailed(true)}
-      className={`${className} transition-opacity duration-300 ${
-        loaded ? 'opacity-100' : 'opacity-0'
-      }`}
+      className={`${className} ${priority ? 'opacity-100' : `transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}`}
     />
   );
 }
