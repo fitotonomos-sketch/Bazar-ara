@@ -339,7 +339,7 @@ function CustomSectionCard({
                       alt={product.title}
                       width={400}
                       height={300}
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 33vw, 20vw"
+                      sizes="(max-width: 640px) 84vw, (max-width: 1024px) 32vw, 20vw"
                       className="w-full h-full object-cover card-image-zoom"
                     />
                     {discount > 0 && (

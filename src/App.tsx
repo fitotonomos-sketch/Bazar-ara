@@ -1790,7 +1790,7 @@ export function AppContent() {
                             priority={idx < 2}
                             width={480}
                             height={360}
-                            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                            sizes="(max-width: 640px) 90vw, (max-width: 1024px) 46vw, 32vw"
                             className="w-full h-full object-cover card-image-zoom"
                           />
                         </button>

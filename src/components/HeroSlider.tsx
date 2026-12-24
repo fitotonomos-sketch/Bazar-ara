@@ -46,7 +46,7 @@ export function HeroSlider({
     {
       id: 'audio',
       label: 'منتخب فروشگاه‌ها',
-      title: 'تخفیف‌های منتخب کالای دیجیتال، صوتی و گجت‌های پرطرفدار',
+      title: 'تخفیف‌های منتخب دیجیتال، صوتی و گجت‌ها',
       subtitle:
         'مقایسه مستقیم قیمت و موجودی از بین فروشگاه‌های معتبر تاییدشده با گارانتی اصالت و ارسال سریع سراسری.',
       ctaText: 'مشاهده فروشگاه‌ها',
@@ -94,7 +94,7 @@ export function HeroSlider({
     if (paused) return;
     const timer = window.setInterval(() => {
       setIndex((prev) => (prev + 1) % slides.length);
-    }, 5500);
+    }, 8000);
     return () => window.clearInterval(timer);
   }, [paused, slides.length, index]);
 
@@ -164,23 +164,27 @@ export function HeroSlider({
           }}
         />
 
-        {/* Text side */}
+        {/* Text side with locked dimensions so CLS stays 0.000 across font swaps & slide changes */}
         <div
-          key={`text-${active.id}`}
-          className="relative z-10 lg:col-span-5 p-7 md:p-10 flex flex-col justify-center space-y-5 hero-slide-enter"
+          className={`relative z-10 lg:col-span-5 p-6 sm:p-8 lg:p-10 h-[440px] sm:h-[380px] lg:h-[456px] flex flex-col justify-between gap-4 overflow-hidden ${
+            mounted && index > 0 ? 'hero-slide-enter' : ''
+          }`}
         >
-          <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            {active.label} · {formatNumberFa(storesCount)} فروشگاه فعال
-          </p>
+          <div className="space-y-3.5">
+            <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 h-5 leading-5 truncate">
+              {active.label} · {formatNumberFa(storesCount)} فروشگاه فعال
+            </p>
 
-          <h1 className="text-3xl md:text-[2.3rem] font-bold text-neutral-900 dark:text-white leading-[1.32] text-balance">
-            {active.title}
-          </h1>
+            <h1 className="text-[1.6rem] sm:text-3xl lg:text-[2.2rem] font-bold text-neutral-900 dark:text-white leading-[1.32] line-clamp-3 lg:line-clamp-2 text-balance">
+              {active.title}
+            </h1>
 
-          <p className="text-sm md:text-[15px] text-neutral-600 dark:text-neutral-300 leading-8">
-            {active.subtitle}
-          </p>
+            <p className="text-sm md:text-[15px] text-neutral-600 dark:text-neutral-300 leading-7 lg:leading-8 line-clamp-4 lg:line-clamp-3">
+              {active.subtitle}
+            </p>
+          </div>
 
+          <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               type="button"
@@ -257,9 +261,10 @@ export function HeroSlider({
             </div>
           </div>
         </div>
+        </div>
 
-        {/* Media side with explicit responsive height (prevents CLS) and deferred Ken Burns drift */}
-        <div className="lg:col-span-7 relative h-[260px] sm:h-[340px] lg:h-auto lg:min-h-[420px] self-stretch bg-neutral-100 dark:bg-neutral-900 overflow-hidden">
+        {/* Media side with explicit responsive height matching text column exactly (0.000 CLS) */}
+        <div className="lg:col-span-7 relative h-[260px] sm:h-[340px] lg:h-[456px] bg-neutral-100 dark:bg-neutral-900 overflow-hidden">
           <div key={`img-${active.id}`} className={`w-full h-full ${mounted && index > 0 ? 'hero-slide-enter' : ''}`}>
             <div className={`w-full h-full ${mounted && !paused ? 'hero-ken-burns' : ''}`}>
               <SafeImage

@@ -49,7 +49,7 @@ export function SafeImage({
   const isLocalProd = /^\/images\/prod_[^?]+\.jpe?g$/i.test(src);
   const webpSrcSet =
     isLocalProd && webpSrc
-      ? `${webpSrc.replace(/\.webp$/i, '-480.webp')} 480w, ${webpSrc} 960w`
+      ? `${webpSrc.replace(/\.webp$/i, '-480.webp')} 480w, ${webpSrc.replace(/\.webp$/i, '-640.webp')} 640w, ${webpSrc} 960w`
       : webpSrc;
 
   const imgEl = (
